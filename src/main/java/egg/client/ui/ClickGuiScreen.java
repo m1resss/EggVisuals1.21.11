@@ -307,6 +307,7 @@ public class ClickGuiScreen extends Screen {
         animStartTime = System.nanoTime();
         cascadeStarted = false;
         DynamicGuiTextures.clearCache();
+        egg.client.ui.section.ConfigsPanel.markDirty();
 
         currentGuiScale = getTargetGuiScale();
         float guiWidth = getGuiBaseWidth();
@@ -779,6 +780,8 @@ public class ClickGuiScreen extends Screen {
             egg.client.ui.section.InventoryConfigPanel.render(context, contentX, contentY, contentW, contentH, mouseX, mouseY, alpha, frostCaptured);
         } else if (selectedCategory == Category.COSMETICS) {
             egg.client.ui.section.CosmeticsPanel.render(context, contentX, contentY, contentW, contentH, mouseX, mouseY, alpha, frostCaptured);
+        } else if (selectedCategory == Category.CONFIGS) {
+            egg.client.ui.section.ConfigsPanel.render(context, contentX, contentY, contentW, contentH, mouseX, mouseY, alpha, frostCaptured);
         } else if (selectedCategory == Category.SETTINGS) {
             renderClientSettingsPanel(context, contentX, contentY, contentW, contentH, mouseX, mouseY, alpha);
         } else {
@@ -1116,7 +1119,9 @@ public class ClickGuiScreen extends Screen {
             float textY = (float) Math.round(y + 7.0f);
             ClientFont.draw(context, breadcrumb, textX, textY, ClientFont.SF_REGULAR, dimColor);
 
-            String title = selectedCategory == Category.SETTINGS ? "Настройки" : selectedCategory.getName();
+            String title = selectedCategory == Category.SETTINGS ? "Настройки"
+                    : selectedCategory == Category.CONFIGS ? "Конфиги"
+                    : selectedCategory.getName();
             float titleX = (float) Math.round(x + 16.0f + slideX);
             float titleY = (float) Math.round(y + 22.0f);
             ClientFont.draw(context, title, titleX, titleY, ClientFont.SF_MEDIUM, titleColor);
@@ -3149,6 +3154,9 @@ MODULE_KEYWORDS.put("CustomHitbox", new String[]{"хитбокс", "хитбок
                         mouseY >= itemY && mouseY <= (itemY + itemH)) {
                     if (selectedCategory != cat || selectedSearchModule != null) {
                         selectedCategory = cat;
+                        if (cat == Category.CONFIGS) {
+                            egg.client.ui.section.ConfigsPanel.markDirty();
+                        }
                         ensureCategoryVisible(cat);
                         selectedSearchModule = null;
                         searchQuery = "";
@@ -3182,6 +3190,11 @@ MODULE_KEYWORDS.put("CustomHitbox", new String[]{"хитбокс", "хитбок
             return true;
         } else if (selectedCategory == Category.COSMETICS) {
             if (egg.client.ui.section.CosmeticsPanel.mouseClicked(contentX, contentY, contentW, contentH, mouseX, mouseY, button)) {
+                return true;
+            }
+            return true;
+        } else if (selectedCategory == Category.CONFIGS) {
+            if (egg.client.ui.section.ConfigsPanel.mouseClicked(contentX, contentY, contentW, contentH, mouseX, mouseY, button)) {
                 return true;
             }
             return true;
@@ -3551,6 +3564,8 @@ MODULE_KEYWORDS.put("CustomHitbox", new String[]{"хитбокс", "хитбок
             egg.client.ui.section.InventoryConfigPanel.mouseReleased();
         } else if (selectedCategory == Category.COSMETICS) {
             egg.client.ui.section.CosmeticsPanel.mouseReleased();
+        } else if (selectedCategory == Category.CONFIGS) {
+            egg.client.ui.section.ConfigsPanel.mouseReleased();
         }
 
         searchSelecting = false;
@@ -3655,6 +3670,9 @@ MODULE_KEYWORDS.put("CustomHitbox", new String[]{"хитбокс", "хитбок
         if (selectedCategory == Category.INVENTORY) {
             egg.client.ui.section.InventoryConfigPanel.mouseScrolled(verticalAmount);
             return true;
+        } else if (selectedCategory == Category.CONFIGS) {
+            egg.client.ui.section.ConfigsPanel.mouseScrolled(verticalAmount);
+            return true;
         } else if (selectedCategory == Category.COSMETICS) {
             float contentX = guiX + sidebarW + 14.0f;
             float contentY = guiY + 44.0f + 10.0f;
@@ -3727,6 +3745,9 @@ MODULE_KEYWORDS.put("CustomHitbox", new String[]{"хитбокс", "хитбок
         }
 
         if (selectedCategory == Category.INVENTORY && egg.client.ui.section.InventoryConfigPanel.keyPressed(key)) {
+            return true;
+        }
+        if (selectedCategory == Category.CONFIGS && egg.client.ui.section.ConfigsPanel.keyPressed(key)) {
             return true;
         }
 
@@ -3924,6 +3945,9 @@ MODULE_KEYWORDS.put("CustomHitbox", new String[]{"хитбокс", "хитбок
             return false;
         }
         if (selectedCategory == Category.INVENTORY && egg.client.ui.section.InventoryConfigPanel.charTyped(input.asString())) {
+            return true;
+        }
+        if (selectedCategory == Category.CONFIGS && egg.client.ui.section.ConfigsPanel.charTyped(input.asString())) {
             return true;
         }
         if (searchFocused) {

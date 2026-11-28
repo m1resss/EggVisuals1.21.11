@@ -10,6 +10,7 @@ public enum Category {
     MISC("Misc", "Разное", "g", "Other"),
     COSMETICS("Cosmetics", "Косметика", "r", "Other"),
 
+    CONFIGS("Configs", "Конфиги", "k", "Addons"),
     SETTINGS("Settings", "Настройки", "s", "Addons");
 
     private final String name;

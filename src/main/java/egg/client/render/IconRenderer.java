@@ -12,6 +12,7 @@ public final class IconRenderer {
     private static final Identifier CAT_INVENTORY = Identifier.of("egg", "textures/icons/cat_inventory.png");
     private static final Identifier CAT_MISC = Identifier.of("egg", "textures/icons/cat_misc.png");
     private static final Identifier CAT_COSMETICS = Identifier.of("egg", "textures/icons/cat_cosmetics.png");
+    private static final Identifier CAT_CONFIGS = Identifier.of("egg", "textures/icons/cat_configs.png");
     private static final Identifier CAT_SETTINGS = Identifier.of("egg", "textures/icons/cat_settings.png");
 
     private static final Identifier GUI_SEARCH = Identifier.of("egg", "textures/icons/gui_search.png");
@@ -34,6 +35,7 @@ public final class IconRenderer {
             case INVENTORY -> CAT_INVENTORY;
             case COSMETICS -> CAT_COSMETICS;
             case MISC -> CAT_MISC;
+            case CONFIGS -> CAT_CONFIGS;
             case SETTINGS -> CAT_SETTINGS;
         };
     }

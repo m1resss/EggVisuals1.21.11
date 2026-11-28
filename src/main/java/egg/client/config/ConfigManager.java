@@ -114,10 +114,27 @@ public class ConfigManager {
         return currentConfig;
     }
 
+    public static String sanitizeName(String name) {
+        if (name == null) return "";
+        String cleaned = name.trim().replaceAll("[\\\\/:*?\"<>|\\x00-\\x1F]", "");
+        while (cleaned.startsWith(".") || cleaned.startsWith(" ")) {
+            cleaned = cleaned.substring(1);
+        }
+        while (cleaned.endsWith(".") || cleaned.endsWith(" ")) {
+            cleaned = cleaned.substring(0, cleaned.length() - 1);
+        }
+        return cleaned;
+    }
+
     public static File getConfigFile(String name) {
-        String clean = (name == null || name.trim().isEmpty()) ? "default" : name.trim().replaceAll("[^a-zA-Z0-9_\\-]", "");
+        String clean = sanitizeName(name);
         if (clean.isEmpty()) clean = "default";
         return new File(getConfigDir(), clean + ".json");
+    }
+
+    public static boolean exists(String name) {
+        String clean = sanitizeName(name);
+        return !clean.isEmpty() && getConfigFile(clean).exists();
     }
 
     public static synchronized boolean save() {
@@ -128,7 +145,7 @@ public class ConfigManager {
         if (name == null || name.trim().isEmpty()) {
             name = currentConfig;
         }
-        String cleanName = name.trim().replaceAll("[^a-zA-Z0-9_\\-]", "");
+        String cleanName = sanitizeName(name);
         if (cleanName.isEmpty()) cleanName = "default";
 
         File file = getConfigFile(cleanName);
@@ -205,7 +222,7 @@ public class ConfigManager {
         if (name == null || name.trim().isEmpty()) {
             name = currentConfig;
         }
-        String cleanName = name.trim().replaceAll("[^a-zA-Z0-9_\\-]", "");
+        String cleanName = sanitizeName(name);
         if (cleanName.isEmpty()) cleanName = "default";
 
         File file = getConfigFile(cleanName);
@@ -272,19 +289,85 @@ public class ConfigManager {
         }
     }
 
+    public static synchronized boolean createNew(String name) {
+        String cleanName = sanitizeName(name);
+        if (cleanName.isEmpty() || getConfigFile(cleanName).exists()) {
+            return false;
+        }
+        return save(cleanName);
+    }
+
+    public static synchronized boolean rename(String oldName, String newName) {
+        String oldClean = sanitizeName(oldName);
+        String newClean = sanitizeName(newName);
+        if (oldClean.isEmpty() || newClean.isEmpty()) return false;
+        if (oldClean.equals(newClean)) return true;
+
+        File oldFile = getConfigFile(oldClean);
+        File newFile = getConfigFile(newClean);
+        if (!oldFile.exists() || newFile.exists()) return false;
+
+        try {
+            Files.move(oldFile.toPath(), newFile.toPath());
+            Files.deleteIfExists(oldFile.toPath().resolveSibling(oldFile.getName() + ".bak"));
+            if (oldClean.equals(currentConfig)) {
+                currentConfig = newClean;
+                persistActiveConfig(newClean);
+            }
+            return true;
+        } catch (Exception e) {
+            EggClient.LOGGER.error("[Egg Visual] Failed to rename config: " + oldClean + " -> " + newClean, e);
+            return false;
+        }
+    }
+
     public static synchronized boolean delete(String name) {
         if (name == null || name.trim().isEmpty()) return false;
-        String cleanName = name.trim().replaceAll("[^a-zA-Z0-9_\\-]", "");
+        String cleanName = sanitizeName(name);
+        if (cleanName.isEmpty()) return false;
         File file = getConfigFile(cleanName);
         if (file.exists()) {
             boolean deleted = file.delete();
+            try {
+                Files.deleteIfExists(file.toPath().resolveSibling(file.getName() + ".bak"));
+            } catch (Exception ignored) {}
             if (deleted && cleanName.equals(currentConfig)) {
-                currentConfig = new File(CONFIG_DIR, "test1.json").exists() ? "test1" : "default";
+                List<String> remaining = getConfigs();
+                if (!remaining.isEmpty()) {
+                    currentConfig = remaining.contains("test1") ? "test1" : (remaining.contains("default") ? "default" : remaining.get(0));
+                } else {
+                    currentConfig = "default";
+                }
                 persistActiveConfig(currentConfig);
             }
             return deleted;
         }
         return false;
+    }
+
+    public record ConfigMeta(String name, int enabledModules, long lastModifiedMillis) {}
+
+    public static List<ConfigMeta> getConfigMetas() {
+        List<ConfigMeta> result = new ArrayList<>();
+        for (String name : getConfigs()) {
+            File file = getConfigFile(name);
+            int enabledCount = 0;
+            try (FileReader reader = new FileReader(file)) {
+                JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+                if (root.has("modules") && root.get("modules").isJsonObject()) {
+                    JsonObject modulesObj = root.getAsJsonObject("modules");
+                    for (String key : modulesObj.keySet()) {
+                        JsonElement el = modulesObj.get(key);
+                        if (el.isJsonObject() && el.getAsJsonObject().has("enabled")
+                                && el.getAsJsonObject().get("enabled").getAsBoolean()) {
+                            enabledCount++;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+            result.add(new ConfigMeta(name, enabledCount, file.lastModified()));
+        }
+        return result;
     }
 
     public static List<String> getConfigs() {
