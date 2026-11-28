@@ -295,6 +295,12 @@
                       "display_name_en":  "Wink"
                   },
                   {
+                      "id":  "083_snow_leopard",
+                      "category":  "pets",
+                      "path":  "pets/083_snow_leopard",
+                      "display_name":  "Снежный барс"
+                  },
+                  {
                       "id":  "043_axolotl",
                       "source_id":  "axolotl",
                       "category":  "pets",
@@ -576,5 +582,5 @@
                   }
               ],
     "version":  1,
-    "count":  82
+    "count":  83
 }

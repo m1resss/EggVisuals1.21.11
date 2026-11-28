@@ -1,5 +1,6 @@
 package egg.client.mixin;
 
+import egg.client.cosmetic.SnowLeopardCompanion;
 import egg.client.module.ModuleManager;
 import egg.client.module.combat.NoFriendDamage;
 import egg.client.module.combat.ShiftTAP;
@@ -27,6 +28,8 @@ public class ClientPlayerInteractionManagerMixin {
             ci.cancel();
             return;
         }
+
+        SnowLeopardCompanion.getInstance().onAttack(player, target);
 
         ShiftTAP shiftTap = ModuleManager.getInstance().getModule(ShiftTAP.class);
         if (shiftTap != null && shiftTap.isEnabled()) {

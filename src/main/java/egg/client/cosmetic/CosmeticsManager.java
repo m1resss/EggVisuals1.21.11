@@ -94,6 +94,8 @@ public final class CosmeticsManager  {
 
     private final Map<String, JsonObject> animationJson = new HashMap<>();
 
+    private Rig groundPetRig;
+
     private boolean indexed = false;
 
     private CosmeticsManager() {}
@@ -829,6 +831,7 @@ public final class CosmeticsManager  {
     private void renderItemQueue(MatrixStack matrices, OrderedRenderCommandQueue queue, PlayerEntityModel model, int light, String itemId, String cat) {
 
         if (itemId == null || itemId.isEmpty()) return;
+        if (SnowLeopardCompanion.ID.equals(itemId)) return;
 
         Asset asset = this.assets.get(itemId.toLowerCase(Locale.ROOT));
 
@@ -975,6 +978,7 @@ public final class CosmeticsManager  {
     private void renderItem(MatrixStack matrices, VertexConsumerProvider consumers, PlayerEntityModel model, int light, String itemId, String cat) {
 
         if (itemId == null || itemId.isEmpty()) return;
+        if (SnowLeopardCompanion.ID.equals(itemId)) return;
 
         Asset asset = this.assets.get(itemId.toLowerCase(Locale.ROOT));
 
@@ -1038,10 +1042,21 @@ public final class CosmeticsManager  {
 
         matrices.translate(ox, oy, oz);
 
-        VertexConsumer vc = consumers.getBuffer(RenderLayers.entityCutoutNoCull(asset.texture));
+        emitMesh(mesh, matrices.peek(), consumers.getBuffer(RenderLayers.entityCutoutNoCull(asset.texture)), light);
+        matrices.pop();
+    }
 
-        MatrixStack.Entry entry = matrices.peek();
+    public void renderGroundPet(MatrixStack matrices, VertexConsumerProvider consumers,
+                                int light, Map<String, AnimationPose> poses) {
+        Asset asset = getAsset(SnowLeopardCompanion.ID);
+        if (asset == null) return;
+        if (groundPetRig == null) groundPetRig = readRig(asset);
+        if (groundPetRig == null) return;
+        Mesh mesh = bakeRig(groundPetRig, poses);
+        emitMesh(mesh, matrices.peek(), consumers.getBuffer(RenderLayers.entityCutoutNoCull(asset.texture)), light);
+    }
 
+    private void emitMesh(Mesh mesh, MatrixStack.Entry entry, VertexConsumer vc, int light) {
         int count = mesh.vertices.size();
 
         for (int i = 0; i + 5 < count; i += 6) {
@@ -1093,8 +1108,6 @@ public final class CosmeticsManager  {
             putVertex(vc, entry, v3, light, nx, ny, nz);
 
         }
-
-        matrices.pop();
 
     }
 
@@ -1635,12 +1648,16 @@ public final class CosmeticsManager  {
     }
 
     private Mesh loadMesh(Asset asset, Map<String, AnimationPose> poses) {
+        Rig rig = readRig(asset);
+        return rig == null ? Mesh.empty() : bakeRig(rig, poses);
+    }
 
+    private Rig readRig(Asset asset) {
         try {
 
             Optional<Resource> res = MinecraftClient.getInstance().getResourceManager().getResource(asset.geometry);
 
-            if (res.isEmpty()) return Mesh.empty();
+            if (res.isEmpty()) return null;
 
             try (InputStreamReader isr = new InputStreamReader(res.get().getInputStream(), StandardCharsets.UTF_8)) {
 
@@ -1648,7 +1665,7 @@ public final class CosmeticsManager  {
 
                 JsonArray geoms = obj.getAsJsonArray("minecraft:geometry");
 
-                if (geoms == null || geoms.isEmpty()) return Mesh.empty();
+                if (geoms == null || geoms.isEmpty()) return null;
 
                 JsonObject geom = geoms.get(0).getAsJsonObject();
 
@@ -1660,7 +1677,7 @@ public final class CosmeticsManager  {
 
                 JsonArray bones = geom.getAsJsonArray("bones");
 
-                if (bones == null) return Mesh.empty();
+                if (bones == null) return null;
 
                 Map<String, Bone> boneMap = new LinkedHashMap<>();
 
@@ -1680,38 +1697,28 @@ public final class CosmeticsManager  {
 
                 }
 
-                float[] bounds = rawMeshBounds(bones);
-
-                List<V> vertices = new ArrayList<>();
-
-                Map<String, Matrix4f> transforms = new HashMap<>();
-
-                for (Bone bone : boneMap.values()) {
-
-                    Matrix4f m = computeBoneMatrix(bone, boneMap, transforms, poses);
-
-                    if (bone.cubes != null) {
-
-                        for (JsonElement cubeEl : bone.cubes) {
-
-                            bakeCube(cubeEl.getAsJsonObject(), m, tw, th, vertices);
-
-                        }
-
-                    }
-
-                }
-
-                return normalizeMesh(vertices, bounds);
-
+                return new Rig(boneMap, rawMeshBounds(bones), tw, th);
             }
-
-        } catch (Exception e) {
-
-            return Mesh.empty();
-
+        } catch (Exception ignored) {
+            return null;
         }
+    }
 
+    private Mesh bakeRig(Rig rig, Map<String, AnimationPose> poses) {
+        try {
+            List<V> vertices = new ArrayList<>();
+            Map<String, Matrix4f> transforms = new HashMap<>();
+            for (Bone bone : rig.bones.values()) {
+                if (bone.cubes == null) continue;
+                Matrix4f matrix = computeBoneMatrix(bone, rig.bones, transforms, poses);
+                for (JsonElement cube : bone.cubes) {
+                    bakeCube(cube.getAsJsonObject(), matrix, rig.textureWidth, rig.textureHeight, vertices);
+                }
+            }
+            return normalizeMesh(vertices, rig.bounds);
+        } catch (RuntimeException ignored) {
+            return Mesh.empty();
+        }
     }
 
     private Matrix4f computeBoneMatrix(Bone bone, Map<String, Bone> map, Map<String, Matrix4f> cache, Map<String, AnimationPose> poses) {
@@ -2199,6 +2206,8 @@ public final class CosmeticsManager  {
         public static final AnimationPose IDENTITY = new AnimationPose(new Vector3f(), new Vector3f(), new Vector3f(1.0f, 1.0f, 1.0f));
 
     }
+
+    private record Rig(Map<String, Bone> bones, float[] bounds, float textureWidth, float textureHeight) {}
 
     private record AnimatedMeshEntry(long frame, Mesh mesh) {}
 

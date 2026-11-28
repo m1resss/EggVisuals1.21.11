@@ -1,5 +1,6 @@
 package egg.client;
 
+import egg.client.cosmetic.SnowLeopardCompanion;
 import egg.client.module.ModuleManager;
 import egg.client.module.render.HitParticles;
 import egg.client.module.render.HitReach;
@@ -47,6 +48,7 @@ public class EggClient implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             ModuleManager.getInstance().onTick(client);
+            SnowLeopardCompanion.getInstance().tick(client);
         });
 
         LOGGER.info("[Egg Visual] Successfully loaded! Press Right Shift to open ClickGUI.");
@@ -67,6 +69,8 @@ public class EggClient implements ClientModInitializer {
 
         GlStateSnapshot snapshot = GlStateSnapshot.capture();
         try {
+            SnowLeopardCompanion.getInstance().render(matrices, immediate, camPos, tickDelta);
+
             WorldTweaks wt = ModuleManager.getInstance().getModule(WorldTweaks.class);
             if (wt != null) wt.renderWeather(immediate, camera);
 
