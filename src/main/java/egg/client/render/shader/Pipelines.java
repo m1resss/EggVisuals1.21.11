@@ -623,6 +623,20 @@ public final class Pipelines {
             .build()
     );
 
+    public static final RenderPipeline MENU_SIDE_RAYS = register(
+        RenderPipeline.builder()
+            .withLocation(Identifier.of(EggClient.MOD_ID, "pipeline/menu_side_rays"))
+            .withVertexShader(Identifier.of(EggClient.MOD_ID, "core/menu/menu_bg"))
+            .withFragmentShader(Identifier.of(EggClient.MOD_ID, "core/menu/menu_side_rays"))
+            .withUniform("MenuSideRaysData", UniformType.UNIFORM_BUFFER)
+            .withBlend(BlendFunction.TRANSLUCENT)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withCull(false)
+            .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, DrawMode.QUADS)
+            .build()
+    );
+
     public static final RenderPipeline MENU_GLYPHS = register(
         RenderPipeline.builder()
             .withLocation(Identifier.of(EggClient.MOD_ID, "pipeline/menu_glyphs"))

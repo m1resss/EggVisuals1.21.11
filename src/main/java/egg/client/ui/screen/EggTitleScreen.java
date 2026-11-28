@@ -51,9 +51,13 @@ import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.net.URI;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import net.fabricmc.loader.api.FabricLoader;
 
 public class EggTitleScreen extends Screen {
     private static final String SUPPORT_URL = "https://www.donationalerts.com/r/imireessa";
@@ -135,16 +139,31 @@ public class EggTitleScreen extends Screen {
     private static final long START_NANOS = System.nanoTime();
     private static final TitleMask TITLE_MASK = buildTitleMask();
 
+    private static final int THEME_GRADIENT_ASCII = 0;
+    private static final int THEME_SIDE_RAYS = 1;
+    private static final String[] THEME_NAMES = {"Gradient ASCII", "Side Rays"};
+    private static final int[] THEME_DOT_COLORS = {0xFF38BDF8, 0xFFFFC46B};
+    private static final float THEME_BTN_W = 64.0f;
+    private static final float THEME_DROP_W = 114.0f;
+    private static final float THEME_ROW_H = 20.0f;
+    private static int selectedTheme = loadSavedTheme();
+
     private final float[] mainHover = new float[5];
     private final float[] circleHover = new float[4];
+    private final float[] themeItemHover = new float[2];
 
     private final MenuGradientAscii bgBatch = new MenuGradientAscii();
+    private final MenuSideRays sideRaysBatch = new MenuSideRays();
     private final AsciiEggBatch eggBatch = new AsciiEggBatch();
     private final MenuMusicPlayer musicPlayer = new MenuMusicPlayer();
 
     private long lastFrameNanos;
     private float tiltX;
     private float tiltY;
+
+    private boolean themeDropdownOpen;
+    private float themeDropdownAnim;
+    private float themeBtnHover;
 
     private boolean changelogOpen;
     private float changelogAnim;
@@ -195,6 +214,7 @@ public class EggTitleScreen extends Screen {
     protected void init() {
         super.init();
         bgBatch.resetIntro();
+        sideRaysBatch.resetIntro();
         EggUpdateChecker.checkAsync();
         if (client != null) {
             EggStartupAnimation.ensureAtlas(client);
@@ -204,7 +224,7 @@ public class EggTitleScreen extends Screen {
 
     @Override
     public boolean shouldCloseOnEsc() {
-        return exitDialogOpen || accountsOpen || changelogOpen;
+        return exitDialogOpen || accountsOpen || changelogOpen || themeDropdownOpen;
     }
 
     @Override
@@ -215,6 +235,8 @@ public class EggTitleScreen extends Screen {
             closeAccountsDialog();
         } else if (changelogOpen) {
             changelogOpen = false;
+        } else if (themeDropdownOpen) {
+            themeDropdownOpen = false;
         }
     }
 
@@ -222,6 +244,7 @@ public class EggTitleScreen extends Screen {
     public void removed() {
         super.removed();
         bgBatch.close();
+        sideRaysBatch.close();
         eggBatch.close();
         musicPlayer.close(client);
     }
@@ -268,6 +291,10 @@ public class EggTitleScreen extends Screen {
         changelogAnim = MathHelper.lerp(1.0f - (float) Math.exp(-dt * 12.0f), changelogAnim, changelogOpen ? 1.0f : 0.0f);
         if (!changelogOpen && changelogAnim < 0.004f) {
             changelogAnim = 0.0f;
+        }
+        themeDropdownAnim = MathHelper.lerp(1.0f - (float) Math.exp(-dt * 13.0f), themeDropdownAnim, themeDropdownOpen ? 1.0f : 0.0f);
+        if (!themeDropdownOpen && themeDropdownAnim < 0.004f) {
+            themeDropdownAnim = 0.0f;
         }
         changelogScroll = MathHelper.lerp(1.0f - (float) Math.exp(-dt * 16.0f), changelogScroll, changelogTargetScroll);
         if (Math.abs(changelogScroll - changelogTargetScroll) < 0.05f) {
@@ -323,24 +350,29 @@ public class EggTitleScreen extends Screen {
         boolean prevBatch = DrawBatcher.isEnabled();
         DrawBatcher.setEnabledSilent(true);
         try {
-            bgBatch.queue(
-                    client, sw, sh, fbW, fbH, mouseX, mouseY, dt, revealAlpha,
-                    eggX / Math.max(1.0f, sw),
-                    1.0f - eggY / Math.max(1.0f, sh),
-                    (eggFocusW * 0.62f) / Math.max(1.0f, sw),
-                    (eggFocusH * 0.56f) / Math.max(1.0f, sh),
-                    1.0f - logoBlend,
-                    curTitleCenterX / Math.max(1.0f, sw),
-                    1.0f - (curTitleTopY + curTitleH * 0.5f) / Math.max(1.0f, sh),
-                    (curTitleW * 0.72f) / Math.max(1.0f, sw),
-                    Math.max(0.11f, curTitleH * 1.9f / Math.max(1.0f, sh))
-            );
+            if (selectedTheme == THEME_SIDE_RAYS) {
+                sideRaysBatch.queue(client, sw, sh, fbW, fbH, mouseX, mouseY, dt, revealAlpha);
+            } else {
+                bgBatch.queue(
+                        client, sw, sh, fbW, fbH, mouseX, mouseY, dt, revealAlpha,
+                        eggX / Math.max(1.0f, sw),
+                        1.0f - eggY / Math.max(1.0f, sh),
+                        (eggFocusW * 0.62f) / Math.max(1.0f, sw),
+                        (eggFocusH * 0.56f) / Math.max(1.0f, sh),
+                        1.0f - logoBlend,
+                        curTitleCenterX / Math.max(1.0f, sw),
+                        1.0f - (curTitleTopY + curTitleH * 0.5f) / Math.max(1.0f, sh),
+                        (curTitleW * 0.72f) / Math.max(1.0f, sw),
+                        Math.max(0.11f, curTitleH * 1.9f / Math.max(1.0f, sh))
+                );
+            }
             eggBatch.queue(client, sw, sh, eggX, eggY,
                     currentEggScale,
                     curTitleCenterX,
                     curTitleTopY,
                     curTitleW,
-                    timeSec, tiltX, tiltY, revealAlpha, revealAlpha * (1f - logoBlend));
+                    timeSec, tiltX, tiltY, revealAlpha, revealAlpha * (1f - logoBlend),
+                    selectedTheme == THEME_SIDE_RAYS);
             if (logoBlend > 0.002f) {
                 float logoSize = MathHelper.lerp(logoBlend, dockedEggWidth * 1.2f, dockedEggWidth);
                 Draw2DProcessor.INSTANCE.a(null, ICON_EGG,
@@ -359,13 +391,14 @@ public class EggTitleScreen extends Screen {
             float drawnTitleW = titleFont.a("Egg Visuals", titleFontSize);
             float titleX = curTitleCenterX - drawnTitleW * 0.5f;
             float titleTextY = titleFont.a(titleFontSize, curTitleTopY + curTitleH * 0.52f);
+            int titleEndColor = selectedTheme == THEME_SIDE_RAYS ? 0xFFFFC46B : 0xFFA5D8FF;
             var titleAtlas = egg.client.render.msdf.Font.getRenderer().getFont(titleFont.getName());
             if (titleAtlas != null) {
                 var pipeline = egg.client.render.msdf.Font.getRenderer().getPipeline();
                 pipeline.drawText(titleAtlas, "Egg Visuals", titleX, titleTextY + 1.2f, titleFontSize,
                         ColorUtil.withAlphaFloat(0x96040814, revealAlpha));
                 pipeline.drawSweptText(titleAtlas, "Egg Visuals", titleX, titleTextY, titleFontSize,
-                        ColorUtil.withAlphaFloat(0xFFA5D8FF, revealAlpha),
+                        ColorUtil.withAlphaFloat(titleEndColor, revealAlpha),
                         ColorUtil.withAlphaFloat(0xFFFFFFFF, revealAlpha),
                         drawnTitleW * 0.52f, Math.max(1.0f, drawnTitleW * 0.85f));
             } else {
@@ -384,7 +417,8 @@ public class EggTitleScreen extends Screen {
 
             ChangelogRect clRect = computeChangelogRect(sw, sh);
             float clPanelHovFactor = changelogOpen ? changelogAnim : 0.0f;
-            boolean mouseBlockedByPanel = clPanelHovFactor > 0.25f && hitRect(mouseX, mouseY, clRect.x, clRect.y, clRect.w, clRect.h);
+            boolean mouseBlockedByPanel = (clPanelHovFactor > 0.25f && hitRect(mouseX, mouseY, clRect.x, clRect.y, clRect.w, clRect.h))
+                    || isPointerOverThemeUi(sw, mouseX, mouseY);
 
             String currentUsername = AccountManager.getInstance().getCurrentUsername(client);
 
@@ -475,6 +509,7 @@ public class EggTitleScreen extends Screen {
             if (updateInfo != null && updateAnim > 0.01f) {
                 renderUpdateBanner(updateInfo, mouseX, mouseY, allowMenuHover, revealAlpha, hoverBlend);
             }
+            renderThemeSelector(sw, mouseX, mouseY, allowMenuHover, revealAlpha, hoverBlend);
 
             if (!underOverlay) {
                 Lyrics lyrics = ModuleManager.getInstance().getModule(Lyrics.class);
@@ -512,6 +547,114 @@ public class EggTitleScreen extends Screen {
             }
         } finally {
             DrawBatcher.setEnabledSilent(underOverlay || prevBatch);
+        }
+    }
+
+    private boolean isPointerOverThemeUi(float sw, float mouseX, float mouseY) {
+        float btnX = sw - THEME_BTN_W - CL_BTN_X;
+        if (hitRect(mouseX, mouseY, btnX, CL_BTN_Y, THEME_BTN_W, CL_BTN_SIZE)) {
+            return true;
+        }
+        if (themeDropdownOpen && themeDropdownAnim > 0.2f) {
+            float dropX = sw - THEME_DROP_W - CL_BTN_X;
+            float dropY = CL_BTN_Y + CL_BTN_SIZE + 6.0f;
+            float dropH = THEME_NAMES.length * THEME_ROW_H + 8.0f;
+            return hitRect(mouseX, mouseY, dropX, dropY, THEME_DROP_W, dropH);
+        }
+        return false;
+    }
+
+    private void renderThemeSelector(float sw, float mouseX, float mouseY, boolean allowHover, float revealAlpha, float hoverBlend) {
+        float btnX = sw - THEME_BTN_W - CL_BTN_X;
+        float btnY = CL_BTN_Y;
+        boolean hovBtn = allowHover && hitRect(mouseX, mouseY, btnX, btnY, THEME_BTN_W, CL_BTN_SIZE);
+        themeBtnHover = MathHelper.lerp(hoverBlend, themeBtnHover, hovBtn ? 1.0f : 0.0f);
+
+        float active = Math.max(themeBtnHover, themeDropdownOpen ? 0.65f : 0.0f);
+        int fill = ColorUtil.interpolate(
+                ColorUtil.rgba(12, 16, 26, 182),
+                ColorUtil.rgba(20, 26, 40, 200),
+                active
+        );
+        int border = ColorUtil.interpolate(
+                ColorUtil.rgba(120, 160, 224, 62),
+                ColorUtil.rgba(168, 206, 255, 128),
+                active
+        );
+        float radius = CL_BTN_SIZE * 0.5f;
+        Draw2DProcessor.INSTANCE.drawRoundedBlur(btnX, btnY, THEME_BTN_W, CL_BTN_SIZE, radius, revealAlpha);
+        Draw2DProcessor.INSTANCE.drawRect(null, btnX, btnY, THEME_BTN_W, CL_BTN_SIZE, radius,
+                ColorUtil.withAlphaFloat(fill, revealAlpha));
+        Draw2DProcessor.INSTANCE.drawOutline(null, btnX, btnY, THEME_BTN_W, CL_BTN_SIZE, radius, 1.0f,
+                ColorUtil.withAlphaFloat(border, revealAlpha));
+
+        float dotSize = 6.0f;
+        float dotX = btnX + 11.0f;
+        float dotY = btnY + (CL_BTN_SIZE - dotSize) * 0.5f;
+        Draw2DProcessor.INSTANCE.drawRect(null, dotX, dotY, dotSize, dotSize, dotSize * 0.5f,
+                ColorUtil.withAlphaFloat(THEME_DOT_COLORS[selectedTheme], revealAlpha));
+
+        int labelCol = ColorUtil.interpolate(0xFFDDE3EE, 0xFFFFFFFF, active);
+        float labelY = Fonts.b.a(8.6f, btnY + CL_BTN_SIZE * 0.5f);
+        Fonts.b.a(null, "Темы", dotX + dotSize + 7.0f, labelY, 8.6f,
+                ColorUtil.withAlphaFloat(labelCol, revealAlpha));
+
+        if (themeDropdownAnim > 0.01f) {
+            float ease = smooth(themeDropdownAnim);
+            float alpha = ease * revealAlpha;
+            float dropX = sw - THEME_DROP_W - CL_BTN_X;
+            float dropY = btnY + CL_BTN_SIZE + 6.0f - (1.0f - ease) * 5.0f;
+            float dropH = THEME_NAMES.length * THEME_ROW_H + 8.0f;
+
+            Draw2DProcessor.INSTANCE.drawRoundedBlur(dropX, dropY, THEME_DROP_W, dropH, 8.0f, alpha);
+            Draw2DProcessor.INSTANCE.drawRect(null, dropX, dropY, THEME_DROP_W, dropH, 8.0f,
+                    ColorUtil.rgba(12, 16, 26, Math.round(192 * alpha)));
+            Draw2DProcessor.INSTANCE.drawOutline(null, dropX, dropY, THEME_DROP_W, dropH, 8.0f, 1.0f,
+                    ColorUtil.rgba(120, 160, 224, Math.round(92 * alpha)));
+
+            for (int i = 0; i < THEME_NAMES.length; i++) {
+                float rowY = dropY + 4.0f + i * THEME_ROW_H;
+                float rowX = dropX + 4.0f;
+                float rowW = THEME_DROP_W - 8.0f;
+                boolean hovRow = allowHover && themeDropdownOpen && hitRect(mouseX, mouseY, rowX, rowY, rowW, THEME_ROW_H);
+                themeItemHover[i] = MathHelper.lerp(hoverBlend, themeItemHover[i], hovRow ? 1.0f : 0.0f);
+                boolean selected = selectedTheme == i;
+
+                float highlight = Math.max(themeItemHover[i], selected ? 0.55f : 0.0f);
+                if (highlight > 0.02f) {
+                    Draw2DProcessor.INSTANCE.drawRect(null, rowX, rowY, rowW, THEME_ROW_H, 5.0f,
+                            ColorUtil.rgba(148, 186, 255, Math.round(36 * highlight * alpha)));
+                }
+
+                float itemDot = 5.0f;
+                Draw2DProcessor.INSTANCE.drawRect(null, rowX + 7.0f, rowY + (THEME_ROW_H - itemDot) * 0.5f,
+                        itemDot, itemDot, itemDot * 0.5f,
+                        ColorUtil.withAlphaFloat(THEME_DOT_COLORS[i], alpha * (selected ? 1.0f : 0.72f)));
+
+                int rowTextCol = selected ? 0xFFFFFFFF : ColorUtil.interpolate(0xFFB8C4D8, 0xFFF2F6FF, themeItemHover[i]);
+                Fonts.sfRegular.a(null, THEME_NAMES[i], rowX + 18.0f, Fonts.sfRegular.a(8.1f, rowY + THEME_ROW_H * 0.5f),
+                        8.1f, ColorUtil.withAlphaFloat(rowTextCol, alpha));
+            }
+        }
+    }
+
+    private static int loadSavedTheme() {
+        try {
+            Path path = FabricLoader.getInstance().getGameDir().resolve("egg_menu_theme.txt");
+            if (Files.isRegularFile(path)) {
+                String val = Files.readString(path, StandardCharsets.UTF_8).trim();
+                if ("siderays".equalsIgnoreCase(val)) return THEME_SIDE_RAYS;
+            }
+        } catch (Exception ignored) {
+        }
+        return THEME_GRADIENT_ASCII;
+    }
+
+    private static void saveSelectedTheme(int theme) {
+        try {
+            Path path = FabricLoader.getInstance().getGameDir().resolve("egg_menu_theme.txt");
+            Files.writeString(path, theme == THEME_SIDE_RAYS ? "siderays" : "ascii", StandardCharsets.UTF_8);
+        } catch (Exception ignored) {
         }
     }
 
@@ -934,7 +1077,7 @@ public class EggTitleScreen extends Screen {
 
     @Override
     public boolean mouseClicked(Click click, boolean bl) {
-        if (click.button() == 0 && client != null && client.getOverlay() == null) {
+        if (click.button() == 0 && client != null && client.getOverlay() == null && selectedTheme == THEME_GRADIENT_ASCII) {
             bgBatch.onClick(click.x(), click.y(), width, height);
         }
         if (click.button() != 0 || client == null) return super.mouseClicked(click, bl);
@@ -1038,6 +1181,37 @@ public class EggTitleScreen extends Screen {
         if (hitCircle(mx, my, CL_BTN_X + CL_BTN_SIZE * 0.5f, CL_BTN_Y + CL_BTN_SIZE * 0.5f, CL_BTN_SIZE * 0.5f)) {
             GuiSoundManager.playClick();
             changelogOpen = !changelogOpen;
+            themeDropdownOpen = false;
+            return true;
+        }
+
+        float themeBtnX = width - THEME_BTN_W - CL_BTN_X;
+        if (hitRect(mx, my, themeBtnX, CL_BTN_Y, THEME_BTN_W, CL_BTN_SIZE)) {
+            GuiSoundManager.playClick();
+            themeDropdownOpen = !themeDropdownOpen;
+            return true;
+        }
+
+        if (themeDropdownOpen && themeDropdownAnim > 0.2f) {
+            float dropX = width - THEME_DROP_W - CL_BTN_X;
+            float dropY = CL_BTN_Y + CL_BTN_SIZE + 6.0f;
+            float dropH = THEME_NAMES.length * THEME_ROW_H + 8.0f;
+            if (hitRect(mx, my, dropX, dropY, THEME_DROP_W, dropH)) {
+                int idx = MathHelper.clamp((int) ((my - (dropY + 4.0f)) / THEME_ROW_H), 0, THEME_NAMES.length - 1);
+                GuiSoundManager.playClick();
+                if (selectedTheme != idx) {
+                    selectedTheme = idx;
+                    saveSelectedTheme(idx);
+                    if (idx == THEME_SIDE_RAYS) {
+                        sideRaysBatch.resetIntro();
+                    } else {
+                        bgBatch.resetIntro();
+                    }
+                }
+                themeDropdownOpen = false;
+                return true;
+            }
+            themeDropdownOpen = false;
             return true;
         }
 
@@ -1712,10 +1886,11 @@ public class EggTitleScreen extends Screen {
         private float tiltY;
         private float alpha;
         private float eggAlpha;
+        private boolean warmPalette;
 
         void queue(MinecraftClient client, float sw, float sh, float centerX, float centerY, float eggScale,
                    float titleCenterX, float titleTopY, float titleWidth,
-                   double seconds, float tiltX, float tiltY, float alpha, float eggAlpha) {
+                   double seconds, float tiltX, float tiltY, float alpha, float eggAlpha, boolean warmPalette) {
             EggStartupAnimation.ensureAtlas(client);
             this.sw = sw;
             this.sh = sh;
@@ -1730,6 +1905,7 @@ public class EggTitleScreen extends Screen {
             this.tiltY = tiltY;
             this.alpha = alpha;
             this.eggAlpha = eggAlpha;
+            this.warmPalette = warmPalette;
             this.hasData = alpha > 0.002f && sw > 0 && sh > 0;
             if (this.hasData) {
                 DrawBatcher.register(this);
@@ -1847,9 +2023,12 @@ public class EggTitleScreen extends Screen {
             int glyph = Math.min(EggStartupAnimation.GLYPH_BITS.length - 1,
                     (int) (brightness * EggStartupAnimation.GLYPH_BITS.length));
             float smoothB = smooth(brightness * 1.35f);
-            int r = MathHelper.clamp(Math.round(MathHelper.lerp(smoothB, 138, 255)), 0, 255);
-            int g = MathHelper.clamp(Math.round(MathHelper.lerp(smoothB, 178, 255)), 0, 255);
-            int b = MathHelper.clamp(Math.round(MathHelper.lerp(smoothB, 240, 255)), 0, 255);
+            int lowR = warmPalette ? 178 : 138;
+            int lowG = warmPalette ? 168 : 178;
+            int lowB = warmPalette ? 164 : 240;
+            int r = MathHelper.clamp(Math.round(MathHelper.lerp(smoothB, lowR, 255)), 0, 255);
+            int g = MathHelper.clamp(Math.round(MathHelper.lerp(smoothB, lowG, 255)), 0, 255);
+            int b = MathHelper.clamp(Math.round(MathHelper.lerp(smoothB, lowB, 255)), 0, 255);
             int a = MathHelper.clamp(Math.round((0.76f + brightness * 0.24f) * alpha * 255.0f), 0, 255);
 
             float u0 = (glyph * EggStartupAnimation.CELL_WIDTH) / atlasW;
