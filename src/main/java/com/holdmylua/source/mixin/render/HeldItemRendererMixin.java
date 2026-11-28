@@ -281,9 +281,11 @@ public abstract class HeldItemRendererMixin {
                     if (blockState.contains((Property)Properties.DOUBLE_BLOCK_HALF)) {
                         matrices.push();
                         matrices.translate(0.0f, 1.0f, 0.0f);
+                        egg.client.render.world.HandFrostRenderer.recordItemMatrix(matrices);
                         ((AlternateBlockRenderer)this.client.getBlockRenderManager()).renderSingleBlockWithEmission((BlockState)blockState.with((Property)Properties.DOUBLE_BLOCK_HALF, (Comparable)DoubleBlockHalf.UPPER), matrices, orderedRenderCommandQueue, light, this.client.world, player);
                         matrices.pop();
                     }
+                    egg.client.render.world.HandFrostRenderer.recordItemMatrix(matrices);
                     ((AlternateBlockRenderer)this.client.getBlockRenderManager()).renderSingleBlockWithEmission(blockState, matrices, orderedRenderCommandQueue, light, this.client.world, player);
                 }
                 matrices.push();

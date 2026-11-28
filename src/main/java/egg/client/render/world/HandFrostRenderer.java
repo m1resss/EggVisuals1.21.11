@@ -51,8 +51,12 @@ public final class HandFrostRenderer {
     private static final float HEAT_RADIUS = 5.2f;
     private static final int ROOF_SCAN_HEIGHT = 18;
     private static final List<ArmDraw> capturedArms = new ArrayList<>(2);
+    private static final List<ItemFrame> capturedItems = new ArrayList<>(2);
+    private static final Matrix4f IDENTITY = new Matrix4f();
     private static final Matrix4f invHandProj = new Matrix4f();
+    private static final Matrix4f workItemMat = new Matrix4f();
     private static final Vector3f sunViewDir = new Vector3f();
+    private static final Vector3f workCenter = new Vector3f();
     private static final Quaternionf invCamRot = new Quaternionf();
     private static final BlockPos.Mutable scanPos = new BlockPos.Mutable();
 
@@ -62,6 +66,7 @@ public final class HandFrostRenderer {
     private static DynamicUniformStorage<HandFrostUniform> uniforms;
     private static BufferAllocator quadAllocator;
     private static boolean capturingArms;
+    private static float cachedSkyFactor = 0.88f;
 
     private float frost;
     private float prevFrost;
@@ -77,6 +82,7 @@ public final class HandFrostRenderer {
 
     public static void beginHandCapture() {
         capturedArms.clear();
+        capturedItems.clear();
         capturingArms = true;
     }
 
@@ -95,6 +101,21 @@ public final class HandFrostRenderer {
                 arm, model, model.leftSleeve.visible, model.rightSleeve.visible,
                 copy, layer, light, overlay, sprite
         ));
+    }
+
+    public static void recordItemMatrix(MatrixStack matrices) {
+        if (!capturingArms || matrices == null) return;
+        workItemMat.set(RenderSystem.getModelViewMatrix()).mul(matrices.peek().getPositionMatrix());
+        if (Math.abs(workItemMat.determinant()) < 1.0e-6f) return;
+        workItemMat.transformPosition(workCenter.set(0.0f, 0.0f, 0.0f));
+        for (ItemFrame existing : capturedItems) {
+            if (existing.center.distanceSquared(workCenter) < 0.0225f) {
+                return;
+            }
+        }
+        if (capturedItems.size() >= 2) return;
+        Matrix4f viewToItem = new Matrix4f(workItemMat).invert();
+        capturedItems.add(new ItemFrame(viewToItem, new Vector3f(workCenter)));
     }
 
     public static boolean canApply(MinecraftClient client, float frostAmount) {
@@ -122,6 +143,7 @@ public final class HandFrostRenderer {
         Framebuffer frame = client.getFramebuffer();
         if (frame == null || frame.getColorAttachmentView() == null || frame.getDepthAttachmentView() == null) {
             capturedArms.clear();
+            capturedItems.clear();
             return;
         }
 
@@ -145,6 +167,7 @@ public final class HandFrostRenderer {
             compositeFrost(frame, frostAmount, meltWarmth, clockSec, hasArms, nearest);
         } finally {
             capturedArms.clear();
+            capturedItems.clear();
         }
     }
 
@@ -188,18 +211,27 @@ public final class HandFrostRenderer {
             int block = client.world.getLightLevel(LightType.BLOCK, client.player.getBlockPos());
             skyFactor = MathHelper.clamp(0.35f + Math.max(sky, block) / 15.0f * 0.65f, 0.35f, 1.0f);
         }
-        sunViewDir.set(sunViewDir.x, sunViewDir.y, sunViewDir.z);
         cachedSkyFactor = skyFactor;
     }
 
-    private static float cachedSkyFactor = 0.88f;
-
     private static void compositeFrost(Framebuffer frame, float frostAmount, float meltWarmth,
                                        float clockSec, boolean hasArms, GpuSampler nearest) {
-        if (uniforms == null) uniforms = new DynamicUniformStorage<>("EggHandFrost", 112, 16);
+        if (uniforms == null) uniforms = new DynamicUniformStorage<>("EggHandFrost", 272, 16);
         uniforms.clear();
+        ItemFrame item0 = capturedItems.isEmpty() ? null : capturedItems.get(0);
+        ItemFrame item1 = capturedItems.size() > 1 ? capturedItems.get(1) : null;
         GpuBufferSlice uniformSlice = uniforms.write(new HandFrostUniform(
                 invHandProj,
+                item0 != null ? item0.viewToItem : IDENTITY,
+                item1 != null ? item1.viewToItem : IDENTITY,
+                item0 != null ? item0.center.x : 0.0f,
+                item0 != null ? item0.center.y : 0.0f,
+                item0 != null ? item0.center.z : 0.0f,
+                item0 != null ? 1.0f : 0.0f,
+                item1 != null ? item1.center.x : 0.0f,
+                item1 != null ? item1.center.y : 0.0f,
+                item1 != null ? item1.center.z : 0.0f,
+                item1 != null ? 1.0f : 0.0f,
                 frostAmount,
                 meltWarmth,
                 clockSec,
@@ -251,6 +283,7 @@ public final class HandFrostRenderer {
 
     public static void clearGpu() {
         capturedArms.clear();
+        capturedItems.clear();
         capturingArms = false;
         if (handColorCopy != null) {
             handColorCopy.delete();
@@ -409,21 +442,34 @@ public final class HandFrostRenderer {
         return false;
     }
 
+    private record ItemFrame(Matrix4f viewToItem, Vector3f center) {}
+
     private record ArmDraw(ModelPart arm, PlayerEntityModel model, boolean leftSleeveVisible,
                            boolean rightSleeveVisible, MatrixStack matrices, RenderLayer layer,
                            int light, int overlay, Sprite sprite) {}
 
-    private record HandFrostUniform(Matrix4fc invProj, float frostAmount, float meltWarmth, float timeSec,
-                                    float zeroToOneDepth, float sunX, float sunY, float sunZ, float skyLight,
+    private record HandFrostUniform(Matrix4fc invProj, Matrix4fc viewToItem0, Matrix4fc viewToItem1,
+                                    float c0x, float c0y, float c0z, float c0Valid,
+                                    float c1x, float c1y, float c1z, float c1Valid,
+                                    float frostAmount, float meltWarmth, float timeSec, float zeroToOneDepth,
+                                    float sunX, float sunY, float sunZ, float skyLight,
                                     float hasArmMask) implements DynamicUniformStorage.Uploadable {
         @Override
         public void write(ByteBuffer buffer) {
-            for (float v : invProj.get(new float[16])) {
-                buffer.putFloat(v);
-            }
+            putMatrix(buffer, invProj);
+            putMatrix(buffer, viewToItem0);
+            putMatrix(buffer, viewToItem1);
+            buffer.putFloat(c0x).putFloat(c0y).putFloat(c0z).putFloat(c0Valid);
+            buffer.putFloat(c1x).putFloat(c1y).putFloat(c1z).putFloat(c1Valid);
             buffer.putFloat(frostAmount).putFloat(meltWarmth).putFloat(timeSec).putFloat(zeroToOneDepth);
             buffer.putFloat(sunX).putFloat(sunY).putFloat(sunZ).putFloat(skyLight);
             buffer.putFloat(hasArmMask).putFloat(0.0f).putFloat(0.0f).putFloat(0.0f);
+        }
+
+        private static void putMatrix(ByteBuffer buffer, Matrix4fc matrix) {
+            for (float v : matrix.get(new float[16])) {
+                buffer.putFloat(v);
+            }
         }
     }
 }

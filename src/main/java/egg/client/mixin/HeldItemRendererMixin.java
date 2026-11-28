@@ -4,11 +4,14 @@ import egg.client.module.ModuleManager;
 import egg.client.module.render.SmoothEat;
 import egg.client.module.render.SwingAnimation;
 import egg.client.module.render.ViewModel;
+import egg.client.render.world.HandFrostRenderer;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.item.HeldItemRenderer;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.item.ItemDisplayContext;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.Arm;
 import net.minecraft.util.Hand;
@@ -62,6 +65,27 @@ public abstract class HeldItemRendererMixin {
         ViewModel vm = ModuleManager.getInstance().getModule(ViewModel.class);
         if (vm != null && vm.isEnabled()) {
             vm.applyTransform(matrices, hand);
+        }
+    }
+
+    @Inject(
+            method = "renderItem(Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/item/ItemStack;Lnet/minecraft/item/ItemDisplayContext;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;I)V",
+            at = @At("HEAD")
+    )
+    private void egg$recordItemFrostTransform(LivingEntity entity, ItemStack stack, ItemDisplayContext displayContext,
+                                              MatrixStack matrices, OrderedRenderCommandQueue queue, int light, CallbackInfo ci) {
+        if (!stack.isEmpty() && HandFrostRenderer.isCapturingArms()) {
+            HandFrostRenderer.recordItemMatrix(matrices);
+        }
+    }
+
+    @Inject(
+            method = "renderFirstPersonMap(Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;ILnet/minecraft/item/ItemStack;)V",
+            at = @At("HEAD")
+    )
+    private void egg$recordMapFrostTransform(MatrixStack matrices, OrderedRenderCommandQueue queue, int light, ItemStack stack, CallbackInfo ci) {
+        if (!stack.isEmpty() && HandFrostRenderer.isCapturingArms()) {
+            HandFrostRenderer.recordItemMatrix(matrices);
         }
     }
 

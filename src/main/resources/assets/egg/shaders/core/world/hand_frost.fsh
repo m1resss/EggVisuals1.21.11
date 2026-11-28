@@ -6,6 +6,10 @@ uniform sampler2D Sampler2;
 
 layout(std140) uniform HandFrostUniforms {
     mat4 InvProj;
+    mat4 ViewToItem0;
+    mat4 ViewToItem1;
+    vec4 ItemCenter0;
+    vec4 ItemCenter1;
     vec4 FrostState;
     vec4 LightState;
     vec4 MaskState;
@@ -119,7 +123,22 @@ void main() {
 
     float rimZone = clamp(b1 * 0.42 + b2 * 0.34 + b3 * 0.24 + b4 * 0.15 + fresnel * 0.44 + texEdge * 0.18, 0.0, 1.0);
 
-    vec3 sp = viewPos * 36.0;
+    vec3 localPos = viewPos;
+    float localScale = 36.0;
+    if (ItemCenter0.w > 0.5) {
+        if (ItemCenter1.w > 0.5) {
+            vec3 d0 = viewPos - ItemCenter0.xyz;
+            vec3 d1 = viewPos - ItemCenter1.xyz;
+            localPos = dot(d0, d0) <= dot(d1, d1)
+                ? (ViewToItem0 * vec4(viewPos, 1.0)).xyz
+                : (ViewToItem1 * vec4(viewPos, 1.0)).xyz;
+        } else {
+            localPos = (ViewToItem0 * vec4(viewPos, 1.0)).xyz;
+        }
+        localScale = 24.0;
+    }
+
+    vec3 sp = localPos * localScale;
     vec3 warp = (vec3(
         noise3(sp * 0.48),
         noise3(sp * 0.48 + 13.7),
@@ -134,7 +153,7 @@ void main() {
     float ridgeB = 1.0 - abs(noise3(dp * 1.42 + vec3(-dp.y * 0.70, dp.x * 0.70, 11.3)) * 2.0 - 1.0);
     float fineVeins = pow(clamp(max(ridgeA, ridgeB), 0.0, 1.0), 4.2);
 
-    float frostGrain = noise3(viewPos * 165.0 + warp * 0.25);
+    float frostGrain = noise3(localPos * (localScale * 4.5) + warp * 0.25);
     float microCrust = smoothstep(0.42, 0.86, fineFbm * 0.68 + frostGrain * 0.32);
 
     float frostP = clamp(FrostState.x, 0.0, 1.0);
@@ -154,10 +173,10 @@ void main() {
 
     vec3 L = normalize(LightState.xyz);
     vec3 H = normalize(L + V);
-    vec3 microN = normalize(N + (hash33(floor(viewPos * 120.0)) - 0.5) * 0.65);
+    vec3 microN = normalize(N + (hash33(floor(localPos * (localScale * 3.3))) - 0.5) * 0.65);
     float wrapDiff = clamp(dot(microN, L) * 0.40 + 0.60, 0.30, 1.0);
 
-    vec3 gPos = viewPos * 110.0;
+    vec3 gPos = localPos * (localScale * 3.0);
     vec3 gCell = floor(gPos);
     vec3 gLocal = fract(gPos);
     vec3 gJitter = hash33(gCell);
