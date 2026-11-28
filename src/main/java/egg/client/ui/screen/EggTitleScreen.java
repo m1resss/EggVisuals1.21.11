@@ -295,10 +295,16 @@ public class EggTitleScreen extends Screen {
         float eggHomeX = sw * eggCenterNormX;
         float musicMotion = musicPlayer.update(dt, !underOverlay);
         float titleHeight = layout.titleW * TITLE_MASK.rows / TITLE_MASK.cols * (8f / 6f);
-        float mediaTitleWidth = layout.colW - 28f;
+        float dockedEggWidth = 24f;
+        float dockedEggGap = 10f;
+        float mediaTitleLeft = layout.colX + dockedEggWidth + dockedEggGap;
+        float mediaTitleWidth = layout.colX + layout.colW - mediaTitleLeft;
         float mediaTitleHeight = titleHeight * mediaTitleWidth / layout.titleW;
         float headerCenterY = layout.titleY + titleHeight * 0.5f;
-        float mediaTitleCenterX = layout.colX + 28f + mediaTitleWidth * 0.5f;
+        float mediaTitleCenterX = mediaTitleLeft + mediaTitleWidth * 0.5f;
+        float gridWidth = EggStartupAnimation.COLUMNS * EggStartupAnimation.CELL_WIDTH;
+        float gridHeight = EggStartupAnimation.ROWS * EggStartupAnimation.CELL_HEIGHT;
+        float homeScale = Math.min(sh * 0.78f / gridHeight, sw * 0.44f / gridWidth);
         double timeSec = (now - START_NANOS) / 1_000_000_000.0;
 
         boolean prevBatch = DrawBatcher.isEnabled();
@@ -306,9 +312,9 @@ public class EggTitleScreen extends Screen {
         try {
             bgBatch.queue(fbW, fbH, eggCenterNormX, revealAlpha);
             eggBatch.queue(client, sw, sh,
-                    MathHelper.lerp(musicMotion, eggHomeX, layout.colX + 12f),
+                    MathHelper.lerp(musicMotion, eggHomeX, layout.colX + dockedEggWidth * 0.5f),
                     MathHelper.lerp(musicMotion, sh * 0.49f, headerCenterY),
-                    MathHelper.lerp(musicMotion, 1f, 0.14f),
+                    MathHelper.lerp(musicMotion, homeScale, dockedEggWidth / gridWidth),
                     MathHelper.lerp(musicMotion, layout.colX + layout.colW * 0.5f, mediaTitleCenterX),
                     MathHelper.lerp(musicMotion, layout.titleY, headerCenterY - mediaTitleHeight * 0.5f),
                     MathHelper.lerp(musicMotion, layout.titleW, mediaTitleWidth), timeSec, tiltX, tiltY, revealAlpha);
@@ -1831,8 +1837,7 @@ public class EggTitleScreen extends Screen {
                 light[cell] = (float) Math.min(1.0, 0.12 + diffuse * 0.57 + gloss * 0.34 + rim * 0.42 + bounce * 0.23 + p.grain() * 0.10);
             }
 
-            float scale = Math.min(sh * 0.78f / (EggStartupAnimation.ROWS * EggStartupAnimation.CELL_HEIGHT),
-                    sw * 0.44f / (EggStartupAnimation.COLUMNS * EggStartupAnimation.CELL_WIDTH)) * eggScale;
+            float scale = eggScale;
             float atlasW = EggStartupAnimation.GLYPH_BITS.length * EggStartupAnimation.CELL_WIDTH;
             float atlasH = 6.0f;
 
