@@ -82,10 +82,10 @@ void main() {
     float titleDim = (1.0 - smoothstep(0.35, 1.25, titleDist)) * FocusStrength.y;
 
     float focusDim = max(eggDim, titleDim);
-    base.rgb *= 1.0 - focusDim * 0.72;
-    base.a *= 1.0 - focusDim * 0.35;
-    glyph *= 1.0 - focusDim * 0.90;
-    halo *= 1.0 - focusDim * 0.85;
+    base.rgb *= 1.0 - focusDim * 0.78;
+    base.a *= 1.0 - focusDim * 0.38;
+    glyph *= 1.0 - focusDim * 0.94;
+    halo *= 1.0 - focusDim * 0.90;
 
     vec4 color = base + glyph + halo;
 

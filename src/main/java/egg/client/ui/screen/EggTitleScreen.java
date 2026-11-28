@@ -341,22 +341,15 @@ public class EggTitleScreen extends Screen {
                     curTitleTopY,
                     curTitleW,
                     timeSec, tiltX, tiltY, revealAlpha, revealAlpha * (1f - logoBlend));
-
-            float baseTitleMeasure = Math.max(1.0f, Fonts.b.a("Egg Visuals", 20.0f));
-            float targetTextW = MathHelper.lerp(musicMotion, layout.colW * 0.92f, mediaTitleWidth * 0.94f);
-            float titleFontSize = MathHelper.clamp(20.0f * (targetTextW / baseTitleMeasure), 11.0f, 24.0f);
-            float drawnTitleW = Fonts.b.a("Egg Visuals", titleFontSize);
-            float titleX = curTitleCenterX - drawnTitleW * 0.5f;
-            float titleTextY = Fonts.b.a(titleFontSize, curTitleTopY + curTitleH * 0.52f);
-            Fonts.b.a(null, "Egg Visuals", titleX, titleTextY + 1.2f, titleFontSize,
-                    ColorUtil.withAlphaFloat(0xC8040710, revealAlpha));
-            Fonts.b.a(null, "Egg Visuals", titleX, titleTextY, titleFontSize,
-                    ColorUtil.withAlphaFloat(0xFFF6F9FF, revealAlpha));
             if (logoBlend > 0.002f) {
                 float logoSize = MathHelper.lerp(logoBlend, dockedEggWidth * 1.2f, dockedEggWidth);
                 Draw2DProcessor.INSTANCE.a(null, ICON_EGG,
                         eggX - logoSize * 0.5f, eggY - logoSize * 0.5f, logoSize, logoSize, 0f,
                         ColorUtil.withAlphaFloat(0xFFFFFFFF, revealAlpha * logoBlend));
+            }
+            if (!underOverlay) {
+                DrawBatcher.flushPending();
+                Draw2DProcessor.INSTANCE.getBlurPipeline().capture(11.0f, 1);
             }
 
             boolean allowMenuHover = !underOverlay && !exitDialogOpen && exitDialogAnim < 0.05f
@@ -378,18 +371,19 @@ public class EggTitleScreen extends Screen {
                 mainHover[i] = MathHelper.lerp(hoverBlend, mainHover[i], hov ? 1.0f : 0.0f);
 
                 int fill = ColorUtil.interpolate(
-                        ColorUtil.rgba(16, 18, 24, 224),
-                        ColorUtil.rgba(25, 28, 37, 242),
+                        ColorUtil.rgba(12, 16, 26, 182),
+                        ColorUtil.rgba(20, 26, 40, 200),
                         mainHover[i]
                 );
                 int border = ColorUtil.interpolate(
-                        ColorUtil.rgba(38, 42, 54, 255),
-                        ColorUtil.rgba(78, 86, 108, 255),
+                        ColorUtil.rgba(120, 160, 224, 62),
+                        ColorUtil.rgba(168, 206, 255, 124),
                         mainHover[i]
                 );
                 fill = ColorUtil.withAlphaFloat(fill, revealAlpha);
                 border = ColorUtil.withAlphaFloat(border, revealAlpha);
 
+                Draw2DProcessor.INSTANCE.drawRoundedBlur(layout.colX, by, layout.colW, layout.btnH, 6.0f, revealAlpha);
                 Draw2DProcessor.INSTANCE.drawRect(null, layout.colX, by, layout.colW, layout.btnH, 6.0f, fill);
                 Draw2DProcessor.INSTANCE.drawOutline(null, layout.colX, by, layout.colW, layout.btnH, 6.0f, 1.0f, border);
 
@@ -429,19 +423,20 @@ public class EggTitleScreen extends Screen {
                 circleHover[i] = MathHelper.lerp(hoverBlend, circleHover[i], hov ? 1.0f : 0.0f);
 
                 int fill = ColorUtil.interpolate(
-                        ColorUtil.rgba(16, 18, 24, 224),
-                        ColorUtil.rgba(25, 28, 37, 242),
+                        ColorUtil.rgba(12, 16, 26, 182),
+                        ColorUtil.rgba(20, 26, 40, 200),
                         circleHover[i]
                 );
                 int border = ColorUtil.interpolate(
-                        ColorUtil.rgba(40, 44, 57, 255),
-                        i == 3 ? ColorUtil.rgba(168, 76, 86, 255) : ColorUtil.rgba(82, 90, 114, 255),
+                        ColorUtil.rgba(120, 160, 224, 62),
+                        i == 3 ? ColorUtil.rgba(208, 92, 106, 175) : ColorUtil.rgba(168, 206, 255, 128),
                         circleHover[i]
                 );
                 fill = ColorUtil.withAlphaFloat(fill, revealAlpha);
                 border = ColorUtil.withAlphaFloat(border, revealAlpha);
 
                 float radius = layout.circleSize * 0.5f;
+                Draw2DProcessor.INSTANCE.drawRoundedBlur(cx, cy, layout.circleSize, layout.circleSize, radius, revealAlpha);
                 Draw2DProcessor.INSTANCE.drawRect(null, cx, cy, layout.circleSize, layout.circleSize, radius, fill);
                 Draw2DProcessor.INSTANCE.drawOutline(null, cx, cy, layout.circleSize, layout.circleSize, radius, 1.0f, border);
 
@@ -500,16 +495,17 @@ public class EggTitleScreen extends Screen {
     private void renderChangelogButton(float revealAlpha, boolean hideLabel) {
         float active = Math.max(changelogBtnHover, changelogOpen ? 0.65f : 0.0f);
         int fill = ColorUtil.interpolate(
-                ColorUtil.rgba(16, 18, 24, 224),
-                ColorUtil.rgba(25, 29, 39, 244),
+                ColorUtil.rgba(12, 16, 26, 182),
+                ColorUtil.rgba(20, 26, 40, 200),
                 active
         );
         int border = ColorUtil.interpolate(
-                ColorUtil.rgba(40, 44, 57, 255),
-                ColorUtil.rgba(96, 110, 146, 255),
+                ColorUtil.rgba(120, 160, 224, 62),
+                ColorUtil.rgba(168, 206, 255, 128),
                 active
         );
         float radius = CL_BTN_SIZE * 0.5f;
+        Draw2DProcessor.INSTANCE.drawRoundedBlur(CL_BTN_X, CL_BTN_Y, CL_BTN_SIZE, CL_BTN_SIZE, radius, revealAlpha);
         Draw2DProcessor.INSTANCE.drawRect(null, CL_BTN_X, CL_BTN_Y, CL_BTN_SIZE, CL_BTN_SIZE, radius,
                 ColorUtil.withAlphaFloat(fill, revealAlpha));
         Draw2DProcessor.INSTANCE.drawOutline(null, CL_BTN_X, CL_BTN_Y, CL_BTN_SIZE, CL_BTN_SIZE, radius, 1.0f,
@@ -544,16 +540,17 @@ public class EggTitleScreen extends Screen {
         updateCloseHover = MathHelper.lerp(hoverBlend, updateCloseHover, hovClose ? 1.0f : 0.0f);
 
         int fill = ColorUtil.interpolate(
-                ColorUtil.rgba(22, 54, 114, 224),
-                ColorUtil.rgba(30, 72, 152, 244),
+                ColorUtil.rgba(18, 44, 96, 184),
+                ColorUtil.rgba(26, 62, 134, 204),
                 updateHover
         );
         int border = ColorUtil.interpolate(
-                ColorUtil.rgba(70, 134, 240, 236),
-                ColorUtil.rgba(112, 170, 255, 255),
+                ColorUtil.rgba(92, 152, 248, 130),
+                ColorUtil.rgba(132, 184, 255, 190),
                 updateHover
         );
         float radius = rect.h * 0.5f;
+        Draw2DProcessor.INSTANCE.drawRoundedBlur(rect.x, rect.y, rect.w, rect.h, radius, alpha);
         Draw2DProcessor.INSTANCE.drawRect(null, rect.x, rect.y, rect.w, rect.h, radius,
                 ColorUtil.withAlphaFloat(fill, alpha));
         Draw2DProcessor.INSTANCE.drawOutline(null, rect.x, rect.y, rect.w, rect.h, radius, 1.0f,
@@ -594,9 +591,9 @@ public class EggTitleScreen extends Screen {
     private void renderChangelogPanel(ChangelogRect rect, float ease) {
         Draw2DProcessor.INSTANCE.drawRoundedBlur(rect.x, rect.y, rect.w, rect.h, 10.0f, ease);
         Draw2DProcessor.INSTANCE.drawRect(null, rect.x, rect.y, rect.w, rect.h, 10.0f,
-                ColorUtil.rgba(12, 14, 20, Math.round(172 * ease)));
+                ColorUtil.rgba(12, 16, 26, Math.round(184 * ease)));
         Draw2DProcessor.INSTANCE.drawOutline(null, rect.x, rect.y, rect.w, rect.h, 10.0f, 1.0f,
-                ColorUtil.rgba(60, 67, 86, Math.round(235 * ease)));
+                ColorUtil.rgba(110, 145, 210, Math.round(92 * ease)));
 
         float padX = 12.0f;
         float headerH = 26.0f;
@@ -797,8 +794,9 @@ public class EggTitleScreen extends Screen {
         float modalX = (sw - modalW) * 0.5f;
         float modalY = (sh - modalH) * 0.5f + (1.0f - ease) * 8.0f;
 
-        int modalBg = ColorUtil.rgba(16, 18, 25, (int) (244 * ease));
-        int modalBorder = ColorUtil.rgba(52, 57, 72, (int) (255 * ease));
+        int modalBg = ColorUtil.rgba(14, 18, 28, (int) (192 * ease));
+        int modalBorder = ColorUtil.rgba(110, 145, 210, (int) (96 * ease));
+        Draw2DProcessor.INSTANCE.drawRoundedBlur(modalX, modalY, modalW, modalH, 10.0f, ease);
         Draw2DProcessor.INSTANCE.drawRect(null, modalX, modalY, modalW, modalH, 10.0f, modalBg);
         Draw2DProcessor.INSTANCE.drawOutline(null, modalX, modalY, modalW, modalH, 10.0f, 1.0f, modalBorder);
 
@@ -1298,9 +1296,9 @@ public class EggTitleScreen extends Screen {
 
         Draw2DProcessor.INSTANCE.drawRoundedBlur(rect.x, rect.y, rect.w, rect.h, 6.0f, ease);
         Draw2DProcessor.INSTANCE.drawRect(null, rect.x, rect.y, rect.w, rect.h, 6.0f,
-                ColorUtil.withAlphaFloat(0xF016181F, ease));
-        Draw2DProcessor.INSTANCE.drawOutline(null, rect.x, rect.y, rect.w, rect.h, 6.0f, 0.65f,
-                ColorUtil.withAlphaFloat(0xC0393C49, ease));
+                ColorUtil.rgba(14, 18, 28, (int) (192 * ease)));
+        Draw2DProcessor.INSTANCE.drawOutline(null, rect.x, rect.y, rect.w, rect.h, 6.0f, 0.8f,
+                ColorUtil.rgba(110, 145, 210, (int) (96 * ease)));
 
         AccountManager mgr = AccountManager.getInstance();
         String currentName = mgr.getCurrentUsername(client);
@@ -1735,6 +1733,23 @@ public class EggTitleScreen extends Screen {
                 if (eggAlpha > 0.002f) {
                     shadeEgg();
                     emitEgg(mesh, atlasW, atlasH);
+                }
+
+                float cellStepX = titleWidth / TITLE_MASK.cols;
+                float cellStepY = cellStepX * (8.0f / 6.0f);
+                float glyphSize = cellStepX * (5.0f / 6.0f);
+                float titleStartX = titleCenterX - titleWidth * 0.5f;
+                for (int r = 0; r < TITLE_MASK.rows; r++) {
+                    for (int c = 0; c < TITLE_MASK.cols; c++) {
+                        float lvl = TITLE_MASK.levels[r * TITLE_MASK.cols + c];
+                        if (lvl <= 0.01f) continue;
+                        float wave = 0.86f + 0.14f * (float) Math.sin(seconds * 1.8 - c * 0.11 + r * 0.15);
+                        float seed = cellNoise(r * 193 + c * 37);
+                        float brightness = MathHelper.clamp(0.58f + lvl * 0.42f * wave + (seed - 0.5f) * 0.10f, 0.52f, 1.0f);
+                        float sx = titleStartX + c * cellStepX;
+                        float sy = titleTopY + r * cellStepY;
+                        emitGlyphQuad(mesh, sx, sy, glyphSize, glyphSize, brightness, alpha, atlasW, atlasH);
+                    }
                 }
 
                 BuiltBuffer built = mesh.endNullable();

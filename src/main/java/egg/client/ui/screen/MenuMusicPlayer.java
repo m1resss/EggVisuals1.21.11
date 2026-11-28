@@ -119,9 +119,10 @@ final class MenuMusicPlayer {
 
         updateCover(client);
         if (showLyrics) updateLyrics();
-        rect(0, 0, WIDTH, HEIGHT, 17f, 0xFA14161D, contentAlpha);
-        DRAW.drawOutline(null, box.x, box.y, WIDTH * scale, HEIGHT * scale, 17f * scale, 0.6f * scale,
-                ColorUtil.withAlphaFloat(0xFF2B303D, contentAlpha));
+        DRAW.drawRoundedBlur(box.x, box.y, WIDTH * scale, HEIGHT * scale, 17f * scale, contentAlpha);
+        rect(0, 0, WIDTH, HEIGHT, 17f, 0xBF101420, contentAlpha);
+        DRAW.drawOutline(null, box.x, box.y, WIDTH * scale, HEIGHT * scale, 17f * scale, 0.8f * scale,
+                ColorUtil.withAlphaFloat(0x5288B2F0, contentAlpha));
         drawCover(showLyrics ? 14f : (WIDTH - 74f) / 2f, 14f, 74f, contentAlpha);
         if (showLyrics) renderLyrics(position, duration, contentAlpha);
 
