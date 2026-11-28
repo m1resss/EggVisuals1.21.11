@@ -19,7 +19,7 @@ import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.texture.AbstractTexture;
 import net.minecraft.util.Identifier;
 import org.lwjgl.system.MemoryUtil;
-import egg.client.render.msdf.pipeline.ColorFormatting;
+import egg.client.util.ColorUtil;
 
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
@@ -179,7 +179,16 @@ public class FontPipeline implements egg.client.render.msdf.pipeline.DrawBatcher
 
     public void drawText(FontAtlas atlas, String text, float x, float y, float size, int color,
                          float outlineWidth, int outlineColor, float rotation) {
+        drawText(atlas, text, x, y, size, color, outlineWidth, outlineColor, rotation, null);
+    }
 
+    public void drawSweptText(FontAtlas atlas, String text, float x, float y, float size,
+                             int baseColor, int highlight, float sweepWidth, float softness) {
+        drawText(atlas, text, x, y, size, baseColor, 0, 0, 0, new TextSweep(sweepWidth, softness, highlight));
+    }
+
+    private void drawText(FontAtlas atlas, String text, float x, float y, float size, int color,
+                          float outlineWidth, int outlineColor, float rotation, TextSweep sweep) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.getFramebuffer() == null) return;
         if (text == null || text.isEmpty()) return;
@@ -256,10 +265,12 @@ public class FontPipeline implements egg.client.render.msdf.pipeline.DrawBatcher
             float glyphH = glyph.height * scale;
 
             if (glyph.width > 0 && glyph.height > 0) {
+                int glyphColor = sweep == null ? currentColor
+                        : sweep.colorAt(cursorX - x + glyph.xAdvance * scale * 0.5f, currentColor);
                 appendGlyph(
                         glyphX, glyphY, glyphW, glyphH,
                         glyph.u0, glyph.v0, glyph.u1, glyph.v1,
-                        currentColor, rotationRad, pivotX, pivotY, scale);
+                        glyphColor, rotationRad, pivotX, pivotY, scale);
             }
 
             cursorX += glyph.xAdvance * scale;
@@ -275,6 +286,13 @@ public class FontPipeline implements egg.client.render.msdf.pipeline.DrawBatcher
 
         if (!egg.client.render.msdf.pipeline.DrawBatcher.isEnabled()) {
             flush();
+        }
+    }
+
+    private record TextSweep(float width, float softness, int highlight) {
+        private int colorAt(float x, int base) {
+            float t = Math.clamp((width - x) / softness + 0.5f, 0f, 1f);
+            return ColorUtil.lerp(base, highlight, t * t * (3f - 2f * t));
         }
     }
 

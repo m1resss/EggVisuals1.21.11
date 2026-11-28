@@ -65,6 +65,12 @@ public class FontRenderer {
         pipeline.drawText(atlas, text, x, y, size, color, 0, 0, 0);
     }
 
+    public void drawSweptText(String fontName, String text, float x, float y, float size, int baseColor,
+                              int highlight, float width, float softness) {
+        FontAtlas atlas = fonts.get(fontName);
+        if (atlas != null) pipeline.drawSweptText(atlas, text, x, y, size, baseColor, highlight, width, softness);
+    }
+
     public void drawText(String fontName, String text, float x, float y, float size, int color, float rotation) {
         FontAtlas atlas = fonts.get(fontName);
         if (atlas == null) return;

@@ -3,6 +3,7 @@ package egg.client.ui.screen;
 import egg.client.media.MenuPlayback;
 import egg.client.media.MenuPlayback.Action;
 import egg.client.media.MenuPlayback.Snapshot;
+import egg.client.media.MusicCoverLookup;
 import egg.client.render.msdf.Draw2DProcessor;
 import egg.client.render.msdf.Font;
 import egg.client.render.msdf.Fonts;
@@ -15,9 +16,11 @@ import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.MathHelper;
 
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -36,16 +39,21 @@ final class MenuMusicPlayer {
     private static final Draw2DProcessor DRAW = Draw2DProcessor.INSTANCE;
 
     private final MenuPlayback media = MenuPlayback.getInstance();
+    private final MenuKaraoke karaoke = new MenuKaraoke();
 
     private Snapshot track;
     private Box box;
     private float transition;
     private float opacity;
     private boolean available;
+    private String artworkKey = "";
     private byte[] artwork;
+    private CompletableFuture<byte[]> coverRequest;
+    private boolean coverRequested;
     private NativeImageBackedTexture cover;
     private int coverWidth;
     private int coverHeight;
+    private long coverReady;
 
     private String lyricsKey = "";
     private List<LyricLine> lyrics = List.of();
@@ -81,8 +89,7 @@ final class MenuMusicPlayer {
     void render(MinecraftClient client, float columnStart, float screenHeight, float eggCenterX, float motion,
                 float alpha, int mouseX, int mouseY, boolean interactive, boolean showLyrics) {
         if (track == null) {
-            clearCover(client);
-            artwork = null;
+            resetCover(client);
             return;
         }
         if (motion < 0.13f) return;
@@ -116,7 +123,7 @@ final class MenuMusicPlayer {
         DRAW.drawOutline(null, box.x, box.y, WIDTH * scale, HEIGHT * scale, 17f * scale, 0.6f * scale,
                 ColorUtil.withAlphaFloat(0xFF2B303D, contentAlpha));
         drawCover(showLyrics ? 14f : (WIDTH - 74f) / 2f, 14f, 74f, contentAlpha);
-        if (showLyrics) renderLyrics(position, contentAlpha);
+        if (showLyrics) renderLyrics(position, duration, contentAlpha);
 
         text(Fonts.b, track.title(), WIDTH / 2f, 102f, 11f, WIDTH - 24f, true, 0xFFF4F5FB, contentAlpha);
         if (!track.artist().isBlank()) {
@@ -172,6 +179,7 @@ final class MenuMusicPlayer {
         String key = LyricsFetcher.makeKey(track.artist(), track.title());
         if (!key.equals(lyricsKey)) {
             lyricsKey = key;
+            karaoke.reset();
             LyricsFetcher fetcher = LyricsFetcher.getInstance();
             List<LyricLine> cached = fetcher.getCachedLyrics(track.artist(), track.title());
             lyrics = cached == null ? List.of() : cached;
@@ -183,7 +191,7 @@ final class MenuMusicPlayer {
         }
     }
 
-    private void renderLyrics(long position, float alpha) {
+    private void renderLyrics(long position, long duration, float alpha) {
         float x = 99f;
         float width = WIDTH - x - 14f;
         if (lyrics.isEmpty()) {
@@ -192,104 +200,117 @@ final class MenuMusicPlayer {
             return;
         }
 
-        int low = 0;
-        int high = lyrics.size();
-        while (low < high) {
-            int mid = (low + high) >>> 1;
-            if (lyrics.get(mid).timeMs() <= position) low = mid + 1;
-            else high = mid;
-        }
-        int index = low - 1;
-        if (index < 0) {
-            text(Fonts.sfRegular, lyrics.getFirst().text(), x, 51f, 8f, width, false, 0xFF8C95A8, alpha);
-            return;
-        }
-
-        LyricLine line = lyrics.get(index);
-        float entrance = MathHelper.clamp((position - line.timeMs()) / 170f, 0f, 1f);
-        if (index > 0) {
-            text(Fonts.sfRegular, lyrics.get(index - 1).text(), x, 25f, 7.4f, width, false, 0xFF8991A4, alpha);
-        }
-        float size = 8.8f;
-        List<String> active = wrapActive(singleLine(line.text()), size, width);
-        float activeY = 51f - (active.size() - 1) * 5.2f + (1f - entrance) * 2.5f;
-        for (String row : active) {
-            text(Fonts.b, row, x, activeY, size, width, false, 0xFFF2F4FF, alpha);
-            activeY += 10.4f;
-        }
-        if (index + 1 < lyrics.size()) {
-            text(Fonts.sfRegular, lyrics.get(index + 1).text(), x, 75f, 7.4f, width, false, 0xFF8991A4, alpha);
-        }
-    }
-
-    private static List<String> wrapActive(String line, float size, float width) {
-        List<String> rows = new ArrayList<>(3);
-        while (rows.size() < 2 && Fonts.b.a(line, size) > width) {
-            int end = fittingPrefix(Fonts.b, line, size, width);
-            if (end <= 0) break;
-            int space = line.lastIndexOf(' ', end);
-            if (space > 0) end = space;
-            rows.add(line.substring(0, end));
-            line = line.substring(end).stripLeading();
-        }
-        rows.add(line);
-        return rows;
+        karaoke.render(lyrics, position, duration, seeking || System.nanoTime() < seekPendingUntil,
+                box.x(x), box.y, box.scale, alpha);
     }
 
     private void updateCover(MinecraftClient client) {
+        String key = LyricsFetcher.makeKey(track.artist(), track.title());
+        if (!key.equals(artworkKey)) {
+            resetCover(client);
+            artworkKey = key;
+        }
         byte[] bytes = track.artwork();
-        if (bytes == artwork) return;
-        clearCover(client);
-        artwork = bytes;
-        if (bytes == null || bytes.length == 0) return;
+        if (bytes != null && bytes.length > 0 && bytes != artwork) {
+            artwork = bytes;
+            if (uploadCover(client, bytes)) return;
+        }
+        if (cover != null) return;
+        if (!coverRequested) {
+            coverRequested = true;
+            coverRequest = MusicCoverLookup.find(track.artist(), track.title(), track.durationMs());
+        }
+        if (coverRequest != null && coverRequest.isDone()) {
+            byte[] found = coverRequest.isCompletedExceptionally() ? null : coverRequest.getNow(null);
+            coverRequest = null;
+            if (found != null) uploadCover(client, found);
+        }
+    }
+
+    private boolean uploadCover(MinecraftClient client, byte[] bytes) {
         NativeImage image = null;
+        NativeImageBackedTexture texture = null;
         try {
-            image = NativeImage.read(new ByteArrayInputStream(bytes));
-            if (image.getWidth() > 2048 || image.getHeight() > 2048) {
-                return;
+            BufferedImage decoded = decodeCover(bytes);
+            if (decoded == null) return false;
+            int width = decoded.getWidth();
+            int height = decoded.getHeight();
+            image = new NativeImage(width, height, false);
+            int[] pixels = decoded.getRGB(0, 0, width, height, null, 0, width);
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    image.setColorArgb(x, y, pixels[y * width + x]);
+                }
             }
-            coverWidth = image.getWidth();
-            coverHeight = image.getHeight();
-            cover = new NativeImageBackedTexture(() -> "egg:menu_music_cover", image);
+            texture = new NativeImageBackedTexture(() -> "egg:menu_music_cover", image);
             image = null;
-            cover.upload();
-            client.getTextureManager().registerTexture(COVER, cover);
+            texture.upload();
+            boolean first = cover == null;
+            client.getTextureManager().registerTexture(COVER, texture);
+            cover = texture;
+            texture = null;
+            coverWidth = width;
+            coverHeight = height;
+            if (first) coverReady = System.nanoTime();
+            return true;
         } catch (IOException | RuntimeException ignored) {
-            if (cover != null) {
-                cover.close();
-                cover = null;
-            }
+            return false;
         } finally {
             if (image != null) image.close();
+            if (texture != null) texture.close();
+        }
+    }
+
+    private static BufferedImage decodeCover(byte[] bytes) throws IOException {
+        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) return null;
+            var reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                int longestEdge = Math.max(reader.getWidth(0), reader.getHeight(0));
+                if (longestEdge > 8192) return null;
+                int step = Math.max(1, Math.ceilDiv(longestEdge, 512));
+                var parameters = reader.getDefaultReadParam();
+                parameters.setSourceSubsampling(step, step, 0, 0);
+                return reader.read(0, parameters);
+            } finally {
+                reader.dispose();
+            }
         }
     }
 
     private void drawCover(float x, float y, float size, float alpha) {
-        if (cover == null) {
+        float fade = cover == null ? 0f : Math.clamp((System.nanoTime() - coverReady) / 280_000_000f, 0f, 1f);
+        fade = fade * fade * (3f - 2f * fade);
+        if (fade < 1f) {
             rect(x, y, size, size, 9f, 0xFF252A36, alpha);
             DRAW.a(null, MUSIC_ICON, box.x(x + (size - 25f) / 2f), box.y(y + (size - 25f) / 2f),
-                    25f * box.scale, 25f * box.scale, 0f, ColorUtil.withAlphaFloat(0xAEBBC9E1, alpha));
-            return;
+                    25f * box.scale, 25f * box.scale, 0f, ColorUtil.withAlphaFloat(0xAEBBC9E1, alpha * (1f - fade)));
         }
+        if (fade <= 0f) return;
         float u = Math.min(1f, coverHeight / (float) coverWidth) * 0.5f;
         float v = Math.min(1f, coverWidth / (float) coverHeight) * 0.5f;
         DRAW.getTexturePipeline().drawTexture(COVER, box.x(x), box.y(y), size * box.scale, size * box.scale,
-                0.5f - u, 0.5f - v, 0.5f + u, 0.5f + v, ColorUtil.withAlphaFloat(0xFFFFFFFF, alpha), 9f * box.scale, 0.5f);
+                0.5f - u, 0.5f - v, 0.5f + u, 0.5f + v, ColorUtil.withAlphaFloat(0xFFFFFFFF, alpha * fade), 9f * box.scale, 0.5f);
     }
 
     void close(MinecraftClient client) {
-        clearCover(client);
-        artwork = null;
+        resetCover(client);
         seeking = false;
         seekPendingUntil = 0L;
         box = null;
     }
 
-    private void clearCover(MinecraftClient client) {
+    private void resetCover(MinecraftClient client) {
         if (cover != null) {
             client.getTextureManager().destroyTexture(COVER);
             cover = null;
         }
+        artworkKey = "";
+        artwork = null;
+        coverRequest = null;
+        coverRequested = false;
     }
 
     boolean click(double mouseX, double mouseY) {

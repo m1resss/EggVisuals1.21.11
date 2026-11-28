@@ -27,6 +27,7 @@ public final class LyricsFetcher {
     private static final String LRCLIB_BASE = "https://lrclib.net/api";
     private static final String NETEASE_BASE = "https://music.163.com/api";
     private static final Pattern LRC_PATTERN = Pattern.compile("^\\[(\\d{1,3}):(\\d{1,2}(?:\\.\\d+)?)\\](.*)$");
+    private static final Pattern INLINE_LRC = Pattern.compile("<(?:(\\d{1,3}):(\\d{1,2}(?:\\.\\d+)?)|[^>]*)>");
     private static final Pattern SPLIT_FEAT = Pattern.compile("(?iu)\\s*(?:[,;/&×+]|\\bfeat\\.?\\b|\\bft\\.?\\b|\\bvs\\.?\\b|\\bwith\\b|\\bx\\b|\\bи\\b)\\s*");
 
     private final Map<String, List<LyricLine>> cache = new ConcurrentHashMap<>();
@@ -545,18 +546,46 @@ public final class LyricsFetcher {
 
             Matcher m = LRC_PATTERN.matcher(line);
             if (m.matches()) {
-                long minutes = Long.parseLong(m.group(1));
-                double seconds = Double.parseDouble(m.group(2));
-                long timeMs = minutes * 60000L + (long) (seconds * 1000.0);
-                String text = m.group(3).replaceAll("<[^>]+>", "").trim();
+                long timeMs = lrcTime(m, 1, 2);
+                String rawText = m.group(3);
+                Matcher tags = INLINE_LRC.matcher(rawText);
+                StringBuilder plain = new StringBuilder();
+                List<LyricLine.WordCue> cues = new ArrayList<>();
+                int start = 0;
+                while (tags.find()) {
+                    plain.append(rawText, start, tags.start());
+                    if (tags.group(1) != null) {
+                        cues.add(new LyricLine.WordCue(plain.length(), lrcTime(tags, 1, 2)));
+                    }
+                    start = tags.end();
+                }
+                plain.append(rawText, start, rawText.length());
+                String leftTrimmed = plain.toString().stripLeading();
+                String text = leftTrimmed.stripTrailing();
 
                 if (!text.isEmpty() && !text.startsWith("作词") && !text.startsWith("作曲") && !text.startsWith("编曲")) {
-                    list.add(new LyricLine(timeMs, text));
+                    int leading = plain.length() - leftTrimmed.length();
+                    int previousOffset = -1;
+                    long previousTime = timeMs;
+                    List<LyricLine.WordCue> aligned = new ArrayList<>(cues.size());
+                    for (LyricLine.WordCue cue : cues) {
+                        int offset = Math.clamp(cue.textOffset() - leading, 0, text.length());
+                        if (offset > previousOffset && cue.timeMs() >= previousTime) {
+                            aligned.add(new LyricLine.WordCue(offset, cue.timeMs()));
+                            previousOffset = offset;
+                            previousTime = cue.timeMs();
+                        }
+                    }
+                    list.add(new LyricLine(timeMs, text, List.copyOf(aligned)));
                 }
             }
         }
 
         list.sort(Comparator.comparingLong(LyricLine::timeMs));
         return list;
+    }
+
+    private static long lrcTime(Matcher matcher, int minutes, int seconds) {
+        return Long.parseLong(matcher.group(minutes)) * 60_000L + Math.round(Double.parseDouble(matcher.group(seconds)) * 1_000.0);
     }
 }

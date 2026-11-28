@@ -77,7 +77,15 @@ public final class MenuPlayback {
 
     private void refresh() {
         Snapshot current = readNative();
-        if (current == null) current = readFallback();
+        if (current == null) {
+            current = readFallback(null);
+        } else if (current.artwork == null || current.artwork.length == 0) {
+            Snapshot fallback = readFallback(current);
+            if (fallback != null && fallback.artwork != null) {
+                current = new Snapshot(current.title, current.artist, current.source, current.playing, current.positionMs,
+                        current.durationMs, current.sampleNanos, fallback.artwork, current.nativeControls, current.session);
+            }
+        }
         if (current == null) current = EMPTY;
         Snapshot previous = snapshot;
         if (current.available()) {
@@ -111,7 +119,7 @@ public final class MenuPlayback {
         }
     }
 
-    private static Snapshot readFallback() {
+    private static Snapshot readFallback(Snapshot artworkFor) {
         try {
             IMediaSession selected = null;
             MediaInfo info = null;
@@ -119,6 +127,9 @@ public final class MenuPlayback {
                 if (session == null) continue;
                 MediaInfo media = session.getMedia();
                 if (media == null || media.getTitle() == null || media.getTitle().isBlank()) continue;
+                if (artworkFor != null && (media.getArtist() == null || !artworkFor.artist.equalsIgnoreCase(media.getArtist().strip())
+                        || !artworkFor.title.equalsIgnoreCase(media.getTitle().strip())
+                        || media.getArtworkPng() == null || media.getArtworkPng().length == 0)) continue;
                 if (selected == null || media.isPlaying()) {
                     selected = session;
                     info = media;
