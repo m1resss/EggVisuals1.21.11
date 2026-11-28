@@ -352,6 +352,29 @@ public class EggTitleScreen extends Screen {
                 Draw2DProcessor.INSTANCE.getBlurPipeline().capture(11.0f, 1);
             }
 
+            egg.client.render.msdf.Font titleFont = Fonts.ROCKSTAR_BOLD;
+            float baseTitleMeasure = Math.max(1.0f, titleFont.a("Egg Visuals", 20.0f));
+            float targetTextW = MathHelper.lerp(musicMotion, layout.colW * 0.94f, mediaTitleWidth * 0.94f);
+            float titleFontSize = MathHelper.clamp(20.0f * (targetTextW / baseTitleMeasure), 11.0f, 24.0f);
+            float drawnTitleW = titleFont.a("Egg Visuals", titleFontSize);
+            float titleX = curTitleCenterX - drawnTitleW * 0.5f;
+            float titleTextY = titleFont.a(titleFontSize, curTitleTopY + curTitleH * 0.52f);
+            var titleAtlas = egg.client.render.msdf.Font.getRenderer().getFont(titleFont.getName());
+            if (titleAtlas != null) {
+                var pipeline = egg.client.render.msdf.Font.getRenderer().getPipeline();
+                pipeline.drawText(titleAtlas, "Egg Visuals", titleX, titleTextY + 1.2f, titleFontSize,
+                        ColorUtil.withAlphaFloat(0x96040814, revealAlpha));
+                pipeline.drawSweptText(titleAtlas, "Egg Visuals", titleX, titleTextY, titleFontSize,
+                        ColorUtil.withAlphaFloat(0xFFA5D8FF, revealAlpha),
+                        ColorUtil.withAlphaFloat(0xFFFFFFFF, revealAlpha),
+                        drawnTitleW * 0.52f, Math.max(1.0f, drawnTitleW * 0.85f));
+            } else {
+                titleFont.a(null, "Egg Visuals", titleX, titleTextY + 1.2f, titleFontSize,
+                        ColorUtil.withAlphaFloat(0x96040814, revealAlpha));
+                titleFont.a(null, "Egg Visuals", titleX, titleTextY, titleFontSize,
+                        ColorUtil.withAlphaFloat(0xFFF6F9FF, revealAlpha));
+            }
+
             boolean allowMenuHover = !underOverlay && !exitDialogOpen && exitDialogAnim < 0.05f
                     && !accountsOpen && accountsAnim < 0.05f && mouseX >= 0 && mouseY >= 0;
 
@@ -1733,23 +1756,6 @@ public class EggTitleScreen extends Screen {
                 if (eggAlpha > 0.002f) {
                     shadeEgg();
                     emitEgg(mesh, atlasW, atlasH);
-                }
-
-                float cellStepX = titleWidth / TITLE_MASK.cols;
-                float cellStepY = cellStepX * (8.0f / 6.0f);
-                float glyphSize = cellStepX * (5.0f / 6.0f);
-                float titleStartX = titleCenterX - titleWidth * 0.5f;
-                for (int r = 0; r < TITLE_MASK.rows; r++) {
-                    for (int c = 0; c < TITLE_MASK.cols; c++) {
-                        float lvl = TITLE_MASK.levels[r * TITLE_MASK.cols + c];
-                        if (lvl <= 0.01f) continue;
-                        float wave = 0.86f + 0.14f * (float) Math.sin(seconds * 1.8 - c * 0.11 + r * 0.15);
-                        float seed = cellNoise(r * 193 + c * 37);
-                        float brightness = MathHelper.clamp(0.58f + lvl * 0.42f * wave + (seed - 0.5f) * 0.10f, 0.52f, 1.0f);
-                        float sx = titleStartX + c * cellStepX;
-                        float sy = titleTopY + r * cellStepY;
-                        emitGlyphQuad(mesh, sx, sy, glyphSize, glyphSize, brightness, alpha, atlasW, atlasH);
-                    }
                 }
 
                 BuiltBuffer built = mesh.endNullable();

@@ -76,16 +76,10 @@ void main() {
     vec4 halo = texture(Sampler3, screenUv) * StyleParams.z;
 
     float eggDist = length((screenUv - EggFocus.xy) / max(EggFocus.zw, vec2(0.01)));
-    float eggDim = (1.0 - smoothstep(0.45, 1.30, eggDist)) * FocusStrength.x;
+    float eggDim = (1.0 - smoothstep(0.20, 1.45, eggDist)) * FocusStrength.x;
 
-    float titleDist = length((screenUv - TitleFocus.xy) / max(TitleFocus.zw, vec2(0.01)));
-    float titleDim = (1.0 - smoothstep(0.35, 1.25, titleDist)) * FocusStrength.y;
-
-    float focusDim = max(eggDim, titleDim);
-    base.rgb *= 1.0 - focusDim * 0.78;
-    base.a *= 1.0 - focusDim * 0.38;
-    glyph *= 1.0 - focusDim * 0.94;
-    halo *= 1.0 - focusDim * 0.90;
+    glyph *= 1.0 - eggDim * 0.55;
+    halo *= 1.0 - eggDim * 0.45;
 
     vec4 color = base + glyph + halo;
 
