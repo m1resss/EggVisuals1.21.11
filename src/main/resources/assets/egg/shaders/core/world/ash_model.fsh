@@ -9,6 +9,7 @@ layout(std140) uniform KillModelUniforms {
     vec4 VictimOrigin;
     vec4 BurnState;
     vec4 ModelDepth;
+    vec4 FireColor;
 };
 
 out vec4 fragColor;
@@ -61,10 +62,14 @@ void main() {
     float rim = 1.0 - smoothstep(0.007, 0.044, network);
     float ember = 1.0 - smoothstep(0.004, 0.015, network);
     float heat = 0.40 + ashNoise(p * 4.1 - vec3(0.0, BurnState.z * 1.7, 0.0)) * 0.60;
-    coal += vec3(0.58, 0.18, 0.022) * rim * heat;
-    coal += vec3(0.70, 0.38, 0.07) * ember * heat;
+    vec3 fireBase = clamp(FireColor.rgb, vec3(0.0), vec3(1.0));
+    vec3 deepFire = pow(fireBase, vec3(1.55)) * 0.58;
+    vec3 midFire = mix(fireBase, vec3(1.0), 0.12) * 0.72;
+    vec3 frontFire = mix(fireBase, vec3(1.0), 0.15);
+    coal += deepFire * rim * heat;
+    coal += midFire * ember * heat;
     float glowingEdge = BurnState.y > 0.0 ? 1.0 - smoothstep(0.008, 0.085, gone - BurnState.y) : 0.0;
     vec3 rgb = mix(model.rgb, coal, charred);
-    rgb = mix(rgb, vec3(1.0, 0.48, 0.13), hotFront * 0.46 + glowingEdge * 0.55);
+    rgb = mix(rgb, frontFire, hotFront * 0.46 + glowingEdge * 0.55);
     fragColor = vec4(rgb, BurnState.w);
 }

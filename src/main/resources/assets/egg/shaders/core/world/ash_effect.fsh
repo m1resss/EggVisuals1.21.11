@@ -1,5 +1,9 @@
 #version 330
 
+layout(std140) uniform AshFireUniforms {
+    vec4 FireColor;
+};
+
 in vec2 texCoord;
 in vec4 vertexColor;
 out vec4 fragColor;
@@ -24,8 +28,12 @@ void main() {
         float mask = smoothstep(-0.029, 0.074, edge) * smoothstep(0.0, 0.09, y);
         float inner = smoothstep(0.022, 0.215, edge) * (1.0 - smoothstep(0.48, 0.88, y));
         float core = smoothstep(0.31, 0.78, inner);
-        vec3 flame = mix(vec3(0.93, 0.17, 0.017), vec3(1.0, 0.63, 0.19), inner);
-        flame = mix(flame, vec3(1.0, 0.96, 0.70), core);
+        vec3 fireBase = clamp(FireColor.rgb, vec3(0.0), vec3(1.0));
+        vec3 outer = pow(fireBase, vec3(1.45)) * 0.95;
+        vec3 mid = min(vec3(1.0), mix(fireBase, vec3(1.0), 0.22) * 1.05);
+        vec3 hotCore = mix(fireBase, vec3(1.0), 0.74);
+        vec3 flame = mix(outer, mid, inner);
+        flame = mix(flame, hotCore, core);
         fragColor = vec4(flame, mask * vertexColor.a * mix(0.72, 1.0, core));
     } else {
         float r = length(uv - 0.5) * 2.0;

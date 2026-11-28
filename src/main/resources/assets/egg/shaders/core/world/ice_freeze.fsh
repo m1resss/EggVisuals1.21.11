@@ -9,6 +9,7 @@ layout(std140) uniform KillModelUniforms {
     vec4 VictimOrigin;
     vec4 FreezeState;
     vec4 FreezeDepth;
+    vec4 FireColor;
 };
 
 out vec4 fragColor;

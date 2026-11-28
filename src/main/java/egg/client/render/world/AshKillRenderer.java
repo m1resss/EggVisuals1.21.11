@@ -1,9 +1,11 @@
 package egg.client.render.world;
 
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.vertex.VertexFormat.DrawMode;
 import egg.client.render.shader.MeshDrawUtil;
 import egg.client.render.shader.Pipelines;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.DynamicUniformStorage;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.VertexFormats;
@@ -19,6 +21,7 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 import org.joml.Vector3f;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -38,13 +41,14 @@ public final class AshKillRenderer {
     private final Vector3f cameraRight = new Vector3f();
     private final Vector3f cameraUp = new Vector3f();
     private BufferAllocator allocator;
+    private DynamicUniformStorage<FireUniform> fireUniforms;
     private ClientWorld world;
 
     public AshKillRenderer(KillModelPass modelPass) {
         this.modelPass = modelPass;
     }
 
-    public boolean spawn(MinecraftClient client, Vec3d origin, double height, double width, EntityRenderState model, boolean sound) {
+    public boolean spawn(MinecraftClient client, Vec3d origin, double height, double width, EntityRenderState model, boolean sound, int fireColor) {
         if (client.world == null || client.player == null) return false;
         if (world != client.world) {
             clear();
@@ -69,7 +73,7 @@ public final class AshKillRenderer {
         }
 
         if (effects.size() >= MAX_EFFECTS) effects.removeFirst();
-        effects.add(new Burn(origin, pile, h, pileRadius, model, flames, coals, System.nanoTime()));
+        effects.add(new Burn(origin, pile, h, pileRadius, model, flames, coals, fireColor, System.nanoTime()));
         if (sound) {
             world.playSoundClient(origin.x, origin.y, origin.z, SoundEvents.ITEM_FIRECHARGE_USE,
                     SoundCategory.PLAYERS, 0.45f, 1.08f, false);
@@ -136,7 +140,7 @@ public final class AshKillRenderer {
                 float front = MathHelper.lerp(smooth(age / BURN_TIME), -0.10f, 1.35f);
                 float erosion = 1.40f * smooth((age - BURN_TIME) / (MODEL_END - BURN_TIME));
                 modelPass.render(client, effect.model, effect.origin, effect.height, matrices, camera, camPos,
-                        Pipelines.ASH_MODEL, front, erosion, age, smooth(age / 0.06f));
+                        Pipelines.ASH_MODEL, front, erosion, age, smooth(age / 0.06f), effect.fireColor);
             }
             if (age >= BURN_TIME && !effect.cracked) {
                 effect.cracked = true;
@@ -148,18 +152,26 @@ public final class AshKillRenderer {
         cameraRight.set(1, 0, 0).rotate(camera.getRotation());
         cameraUp.set(0, 1, 0).rotate(camera.getRotation());
         if (allocator == null) allocator = new BufferAllocator(65536);
-        try {
-            BufferBuilder mesh = new BufferBuilder(allocator, DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
-            for (Burn effect : effects) {
+        if (fireUniforms == null) fireUniforms = new DynamicUniformStorage<>("EggAshFire", 16, 16);
+        fireUniforms.clear();
+        for (Burn effect : effects) {
+            try {
+                BufferBuilder mesh = new BufferBuilder(allocator, DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
                 float age = effect.age(now);
                 float fade = 1 - smooth((age - PILE_READY - HOLD_TIME) / FADE_TIME);
                 drawCoal(mesh, effect, age, fade, camPos);
                 if (age < 2.10f) drawFire(mesh, effect, age, camPos);
+                var built = mesh.endNullable();
+                if (built != null) {
+                    float fr = ((effect.fireColor >> 16) & 0xFF) / 255.0f;
+                    float fg = ((effect.fireColor >> 8) & 0xFF) / 255.0f;
+                    float fb = (effect.fireColor & 0xFF) / 255.0f;
+                    GpuBufferSlice fireSlice = fireUniforms.write(new FireUniform(fr, fg, fb));
+                    MeshDrawUtil.drawWithUniform(Pipelines.ASH_EFFECT, built, "Egg ash effect", "AshFireUniforms", fireSlice);
+                }
+            } finally {
+                allocator.reset();
             }
-            var built = mesh.endNullable();
-            if (built != null) MeshDrawUtil.drawLabeled(Pipelines.ASH_EFFECT, built, "Egg ash effect");
-        } finally {
-            allocator.reset();
         }
     }
 
@@ -173,6 +185,9 @@ public final class AshKillRenderer {
                     4, color(25, 22, 19, 0.63f * deposit * fade));
         }
 
+        int fr = (effect.fireColor >> 16) & 0xFF;
+        int fg = (effect.fireColor >> 8) & 0xFF;
+        int fb = effect.fireColor & 0xFF;
         for (Coal coal : effect.coals) {
             if (age <= coal.birth) continue;
             float travel = Math.clamp((age - coal.birth) / (coal.landAt - coal.birth), 0, 1);
@@ -183,10 +198,10 @@ public final class AshKillRenderer {
             Vec3d p = coal.from.lerp(coal.landing, travel).add(0, lift, 0).subtract(camera);
             float alpha = landed ? fade : smooth((age - coal.birth) / 0.052f);
             float size = coal.size * (1 - 0.17f * smooth((travel - 0.80f) / 0.20f));
-            drawChip(mesh, p, size, coal.angle + travel * 7.0, coal.phase, coal.tone, hot, alpha, landed);
+            drawChip(mesh, p, size, coal.angle + travel * 7.0, coal.phase, coal.tone, hot, alpha, landed, fr, fg, fb);
             if (!landed && hot > 0.05f) {
                 billboard(mesh, p, cameraRight, cameraUp, size * 2.8f, size * 2.8f, 4,
-                        color(255, 118, 27, hot * 0.61f * alpha));
+                        color(fr, fg, fb, hot * 0.61f * alpha));
             }
         }
     }
@@ -194,6 +209,15 @@ public final class AshKillRenderer {
     private void drawFire(BufferBuilder mesh, Burn effect, float age, Vec3d camera) {
         Vector3f uprightRight = new Vector3f(cameraRight.x, 0, cameraRight.z).normalize();
         if (!uprightRight.isFinite()) uprightRight.set(1, 0, 0);
+        int fr = (effect.fireColor >> 16) & 0xFF;
+        int fg = (effect.fireColor >> 8) & 0xFF;
+        int fb = effect.fireColor & 0xFF;
+        int haloR = Math.round(MathHelper.lerp(0.22f, fr, 255));
+        int haloG = Math.round(MathHelper.lerp(0.22f, fg, 255));
+        int haloB = Math.round(MathHelper.lerp(0.22f, fb, 255));
+        int coreR = Math.round(MathHelper.lerp(0.65f, fr, 255));
+        int coreG = Math.round(MathHelper.lerp(0.65f, fg, 255));
+        int coreB = Math.round(MathHelper.lerp(0.65f, fb, 255));
         for (Flame flame : effect.flames) {
             float ignite = 0.08f + flame.y * 0.87f;
             float extinguish = 1.92f - flame.y * 0.38f;
@@ -220,19 +244,19 @@ public final class AshKillRenderer {
                 Vec3d point = p.add(drift, height * 0.45 + sparkAge * 0.73, -drift * 0.6);
                 float size = 0.015f + 0.010f * flutter;
                 billboard(mesh, point, cameraRight, cameraUp, size * 2.4f, size * 2.4f, 4,
-                        color(255, 153, 39, spark * 0.60f));
+                        color(haloR, haloG, haloB, spark * 0.60f));
                 billboard(mesh, point, cameraRight, cameraUp, size * 0.63f, size, 4,
-                        color(255, 233, 151, spark));
+                        color(coreR, coreG, coreB, spark));
             }
             if (flame.phase > 6) {
                 billboard(mesh, p.add(0, height * 0.34, 0), cameraRight, cameraUp, width * 2.25f,
-                        height * 0.77f, 4, color(255, 98, 18, strength * 0.20f));
+                        height * 0.77f, 4, color(fr, fg, fb, strength * 0.20f));
             }
         }
     }
 
     private static void drawChip(BufferBuilder mesh, Vec3d p, float size, double angle, float phase, int tone,
-                                 float heat, float alpha, boolean landed) {
+                                 float heat, float alpha, boolean landed, int fr, int fg, int fb) {
         Vec3d side = new Vec3d(Math.cos(angle) * size, 0, Math.sin(angle) * size);
         Vec3d across = new Vec3d(-side.z * 0.76, landed ? 0.003 : Math.sin(phase + angle) * size * 0.8, side.x * 0.76);
         Vec3d a = p.subtract(side).subtract(across);
@@ -243,10 +267,16 @@ public final class AshKillRenderer {
         int r = 25 + tone;
         int g = 24 + tone;
         int bl = 23 + tone;
-        int bright = color(Math.round(MathHelper.lerp(heat, r + 14, 255)), Math.round(MathHelper.lerp(heat, g + 12, 199)),
-                Math.round(MathHelper.lerp(heat, bl + 9, 72)), alpha);
-        int shaded = color(Math.round(MathHelper.lerp(heat, r, 236)), Math.round(MathHelper.lerp(heat, g, 107)),
-                Math.round(MathHelper.lerp(heat, bl, 29)), alpha);
+        int hotR = Math.round(MathHelper.lerp(0.32f, fr, 255));
+        int hotG = Math.round(MathHelper.lerp(0.32f, fg, 255));
+        int hotB = Math.round(MathHelper.lerp(0.32f, fb, 255));
+        int warmR = Math.round(fr * 0.92f);
+        int warmG = Math.round(fg * 0.92f);
+        int warmB = Math.round(fb * 0.92f);
+        int bright = color(Math.round(MathHelper.lerp(heat, r + 14, hotR)), Math.round(MathHelper.lerp(heat, g + 12, hotG)),
+                Math.round(MathHelper.lerp(heat, bl + 9, hotB)), alpha);
+        int shaded = color(Math.round(MathHelper.lerp(heat, r, warmR)), Math.round(MathHelper.lerp(heat, g, warmG)),
+                Math.round(MathHelper.lerp(heat, bl, warmB)), alpha);
         quad(mesh, a, b, top, top, 0, shaded);
         quad(mesh, b, c, top, top, 0, bright);
         quad(mesh, c, d, top, top, 0, shaded);
@@ -288,11 +318,22 @@ public final class AshKillRenderer {
             allocator.close();
             allocator = null;
         }
+        if (fireUniforms != null) {
+            fireUniforms.close();
+            fireUniforms = null;
+        }
     }
 
     private record Flame(double x, float y, double z, float length, float width, float phase) {}
     private record Coal(Vec3d from, Vec3d landing, boolean ground, float birth, float landAt, float size,
                         double angle, float lift, int tone, float phase, boolean ember) {}
+
+    private record FireUniform(float r, float g, float b) implements DynamicUniformStorage.Uploadable {
+        @Override
+        public void write(ByteBuffer buffer) {
+            buffer.putFloat(r).putFloat(g).putFloat(b).putFloat(1.0f);
+        }
+    }
 
     private static final class Burn {
         final Vec3d origin;
@@ -302,11 +343,12 @@ public final class AshKillRenderer {
         final EntityRenderState model;
         final Flame[] flames;
         final List<Coal> coals;
+        final int fireColor;
         final long started;
         boolean cracked;
 
         Burn(Vec3d origin, Vec3d pile, float height, float pileRadius, EntityRenderState model,
-             Flame[] flames, List<Coal> coals, long started) {
+             Flame[] flames, List<Coal> coals, int fireColor, long started) {
             this.origin = origin;
             this.pile = pile;
             this.height = height;
@@ -314,6 +356,7 @@ public final class AshKillRenderer {
             this.model = model;
             this.flames = flames;
             this.coals = coals;
+            this.fireColor = fireColor;
             this.started = started;
         }
 

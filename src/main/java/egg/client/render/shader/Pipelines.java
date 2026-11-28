@@ -378,6 +378,7 @@ public final class Pipelines {
             .withFragmentShader(Identifier.of(EggClient.MOD_ID, "core/world/ash_effect"))
             .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
             .withUniform("Projection", UniformType.UNIFORM_BUFFER)
+            .withUniform("AshFireUniforms", UniformType.UNIFORM_BUFFER)
             .withBlend(BlendFunction.TRANSLUCENT)
             .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
             .withDepthWrite(false)
