@@ -1,7 +1,16 @@
 #version 330
 
+uniform sampler2D Sampler0;
+uniform sampler2D Sampler1;
+uniform sampler2D Sampler2;
+uniform sampler2D Sampler3;
+
 layout(std140) uniform MenuBgData {
-    vec4 Params;
+    vec4 ResCell;
+    vec4 OffsetGrid;
+    vec4 GlyphParams;
+    vec4 StyleParams;
+    vec4 ExtraParams;
 };
 
 in vec2 screenUv;
@@ -9,30 +18,70 @@ in vec4 tintColor;
 
 out vec4 fragColor;
 
+float hash12(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+
+float sampleGlyph(float index, vec2 local, vec2 coord, float soft) {
+    float column = mod(index, OffsetGrid.z);
+    float row = floor(index / OffsetGrid.z);
+    vec2 atlasUv = vec2((column + local.x) / OffsetGrid.z, (row + 1.0 - local.y) / OffsetGrid.w);
+    vec2 continuous = coord / OffsetGrid.zw;
+    float sc = exp2(soft);
+    return textureGrad(Sampler2, atlasUv, dFdx(continuous) * sc, dFdy(continuous) * sc).a;
+}
+
+vec4 glyphAt(vec2 px) {
+    vec2 coord = (px - OffsetGrid.xy) / ResCell.zw;
+    vec2 cell = floor(coord);
+    vec2 local = coord - cell;
+    vec2 uv = clamp(((cell + 0.5) * ResCell.zw + OffsetGrid.xy) / ResCell.xy, vec2(0.0), vec2(1.0));
+    vec4 field = texture(Sampler0, uv);
+    vec4 aux = texture(Sampler1, uv);
+    float luma = dot(field.rgb, vec3(0.2126, 0.7152, 0.0722));
+    float value = luma;
+    float seedVal = StyleParams.y;
+    float pick = hash12(cell + seedVal * 7.31);
+    float level = hash12(cell * 1.73 + 4.1 + seedVal);
+    float glyphTime = StyleParams.x;
+    float tick = floor(glyphTime * 9.0 + level * 9.0);
+    float wobble = (hash12(cell * 2.31 + tick * 17.7) - 0.5) * GlyphParams.w * 0.4 + (level - 0.5) * 0.1;
+    float tone = clamp(pow(value, 0.75) + wobble, 0.0, 1.0);
+    float count = GlyphParams.x;
+    float index = floor(tone * (count - 1.0) + 0.5);
+    float decode = max(aux.g, 1.0 - aux.r);
+    if (decode > 0.02) {
+        float frame = floor(glyphTime * 20.0);
+        if (hash12(cell * 3.7 + frame * 5.3) < decode * 1.25) {
+            index = 1.0 + floor(hash12(cell + frame * 1.37) * (count - 1.0));
+        }
+    }
+    float present = step(pick, GlyphParams.y * mix(1.0, 0.3 + tone * 1.1, 0.55));
+    float cutoff = smoothstep(0.03, 0.1, value);
+    float focus = step(hash12(cell * 0.71 + 9.2 + seedVal), ExtraParams.z);
+    float coverage = sampleGlyph(index, local, coord, focus * 1.2);
+    float alpha = GlyphParams.z * present * cutoff * coverage * mix(1.0, 0.35 + 0.65 * level, 0.55) * (1.0 - focus * 0.5);
+    vec3 light = field.rgb * 0.55 + vec3(0.03) * field.a;
+    return vec4(light * alpha, 0.6 * field.a * alpha);
+}
+
 void main() {
-    vec2 fbSize = max(Params.xy, vec2(1.0));
-    float aspect = fbSize.x / fbSize.y;
-    vec2 uv = gl_FragCoord.xy / fbSize;
+    vec4 base = texture(Sampler0, screenUv) * StyleParams.w;
+    vec4 glyph = glyphAt(gl_FragCoord.xy);
+    vec4 halo = texture(Sampler3, screenUv) * StyleParams.z;
+    vec4 color = base + glyph + halo;
 
-    vec3 topLeft = vec3(0.028, 0.031, 0.043);
-    vec3 botRight = vec3(0.043, 0.047, 0.064);
-    vec3 base = mix(botRight, topLeft, clamp(uv.y * 0.65 + (1.0 - uv.x) * 0.35, 0.0, 1.0));
+    float frame = ExtraParams.y;
+    float grain = (hash12(gl_FragCoord.xy + frame * vec2(17.0, 59.0))
+                 + hash12(gl_FragCoord.xy * 1.31 + frame * 7.0) - 1.0) * ExtraParams.x;
+    float body = clamp(color.a, 0.0, 1.0);
+    color.rgb += grain * (0.25 + body) * 0.5;
+    color.a = clamp(color.a, 0.0, 1.0);
+    color.rgb = clamp(color.rgb, 0.0, color.a);
 
-    vec2 eggCenter = vec2(Params.z, 0.52);
-    vec2 dEgg = (uv - eggCenter) * vec2(aspect, 1.0);
-    float glowDist = length(dEgg);
-    float eggAura = exp(-glowDist * glowDist * 4.4) * 0.068;
-    base += vec3(0.62, 0.72, 0.88) * eggAura;
-
-    float stepPx = max(14.0, fbSize.y / 60.0);
-    vec2 cell = mod(gl_FragCoord.xy, stepPx) - stepPx * 0.5;
-    float dotMask = 1.0 - smoothstep(0.65, 1.45, length(cell));
-    float dotFade = exp(-glowDist * glowDist * 2.2) * 0.72 + 0.28;
-    base += vec3(0.76, 0.82, 0.94) * (dotMask * 0.055 * dotFade);
-
-    float edgeDist = length((uv - 0.5) * vec2(1.15, 1.0));
-    float vignette = smoothstep(0.35, 1.05, edgeDist);
-    base *= 1.0 - vignette * 0.30;
-
-    fragColor = vec4(base, Params.w * tintColor.a);
+    vec3 backdrop = vec3(0.020, 0.022, 0.036);
+    vec3 finalRgb = color.rgb + backdrop * (1.0 - color.a);
+    fragColor = vec4(finalRgb, ExtraParams.w * tintColor.a);
 }

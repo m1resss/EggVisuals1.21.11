@@ -138,7 +138,7 @@ public class EggTitleScreen extends Screen {
     private final float[] mainHover = new float[5];
     private final float[] circleHover = new float[4];
 
-    private final MenuBackgroundBatch bgBatch = new MenuBackgroundBatch();
+    private final MenuGradientAscii bgBatch = new MenuGradientAscii();
     private final AsciiEggBatch eggBatch = new AsciiEggBatch();
     private final MenuMusicPlayer musicPlayer = new MenuMusicPlayer();
 
@@ -194,6 +194,7 @@ public class EggTitleScreen extends Screen {
     @Override
     protected void init() {
         super.init();
+        bgBatch.resetIntro();
         EggUpdateChecker.checkAsync();
         if (client != null) {
             EggStartupAnimation.ensureAtlas(client);
@@ -314,7 +315,7 @@ public class EggTitleScreen extends Screen {
         boolean prevBatch = DrawBatcher.isEnabled();
         DrawBatcher.setEnabledSilent(true);
         try {
-            bgBatch.queue(fbW, fbH, eggCenterNormX, revealAlpha);
+            bgBatch.queue(client, sw, sh, fbW, fbH, mouseX, mouseY, dt, revealAlpha);
             eggBatch.queue(client, sw, sh, eggX, eggY,
                     MathHelper.lerp(musicMotion, homeScale, dockedEggWidth / gridWidth),
                     MathHelper.lerp(musicMotion, layout.colX + layout.colW * 0.5f, mediaTitleCenterX),
@@ -882,6 +883,9 @@ public class EggTitleScreen extends Screen {
 
     @Override
     public boolean mouseClicked(Click click, boolean bl) {
+        if (click.button() == 0 && client != null && client.getOverlay() == null) {
+            bgBatch.onClick(click.x(), click.y(), width, height);
+        }
         if (click.button() != 0 || client == null) return super.mouseClicked(click, bl);
         if (client.getOverlay() != null) return false;
 
@@ -1634,124 +1638,6 @@ public class EggTitleScreen extends Screen {
 
         float circleX(int index) {
             return colX + index * (circleSize + circleGap);
-        }
-    }
-
-    private static final class MenuBackgroundBatch implements DrawBatcher.Batched {
-        private static final int UNIFORM_BYTES = 16;
-        private BufferAllocator allocator;
-        private GpuBuffer vertexBuffer;
-        private GpuBuffer uniformBuffer;
-        private ByteBuffer uniformData;
-        private int indexCount;
-        private boolean hasData;
-        private float fbW;
-        private float fbH;
-        private float eggNormX;
-        private float alpha;
-
-        void queue(float fbW, float fbH, float eggNormX, float alpha) {
-            this.fbW = fbW;
-            this.fbH = fbH;
-            this.eggNormX = eggNormX;
-            this.alpha = alpha;
-            this.hasData = alpha > 0.002f;
-            if (this.hasData) {
-                DrawBatcher.register(this);
-            }
-        }
-
-        @Override
-        public int batchLayer() {
-            return -3;
-        }
-
-        @Override
-        public void uploadBatch(CommandEncoder encoder) {
-            indexCount = 0;
-            if (!hasData) return;
-
-            if (allocator == null) allocator = new BufferAllocator(256);
-            if (uniformData == null) uniformData = MemoryUtil.memAlloc(UNIFORM_BYTES);
-            if (uniformBuffer == null) {
-                uniformBuffer = RenderSystem.getDevice().createBuffer(
-                        () -> "egg:menu_bg_uniform",
-                        GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_COPY_DST,
-                        UNIFORM_BYTES
-                );
-            }
-
-            uniformData.clear();
-            uniformData.putFloat(fbW).putFloat(fbH).putFloat(eggNormX).putFloat(alpha);
-            uniformData.flip();
-            encoder.writeToBuffer(uniformBuffer.slice(0, UNIFORM_BYTES), uniformData);
-
-            int aByte = MathHelper.clamp(Math.round(alpha * 255.0f), 0, 255);
-            try {
-                BufferBuilder mesh = new BufferBuilder(allocator, VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
-                mesh.vertex(-1.0f, 1.0f, 0.0f).texture(0.0f, 1.0f).color(255, 255, 255, aByte);
-                mesh.vertex(-1.0f, -1.0f, 0.0f).texture(0.0f, 0.0f).color(255, 255, 255, aByte);
-                mesh.vertex(1.0f, -1.0f, 0.0f).texture(1.0f, 0.0f).color(255, 255, 255, aByte);
-                mesh.vertex(1.0f, 1.0f, 0.0f).texture(1.0f, 1.0f).color(255, 255, 255, aByte);
-                BuiltBuffer built = mesh.endNullable();
-                if (built != null) {
-                    try {
-                        ByteBuffer raw = built.getBuffer();
-                        int bytes = raw.remaining();
-                        if (vertexBuffer == null || vertexBuffer.size() < bytes) {
-                            if (vertexBuffer != null) vertexBuffer.close();
-                            vertexBuffer = RenderSystem.getDevice().createBuffer(
-                                    () -> "egg:menu_bg_vbo",
-                                    GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST,
-                                    Math.max(bytes, 256)
-                            );
-                        }
-                        encoder.writeToBuffer(vertexBuffer.slice(0, bytes), raw);
-                        indexCount = built.getDrawParameters().indexCount();
-                    } finally {
-                        built.close();
-                    }
-                }
-            } finally {
-                allocator.reset();
-            }
-        }
-
-        @Override
-        public void drawBatch(RenderPass pass) {
-            if (!hasData || indexCount <= 0 || vertexBuffer == null || uniformBuffer == null) return;
-            var indices = RenderSystem.getSequentialBuffer(VertexFormat.DrawMode.QUADS);
-            pass.setPipeline(Pipelines.MENU_BG);
-            pass.setUniform("MenuBgData", uniformBuffer);
-            pass.setVertexBuffer(0, vertexBuffer);
-            pass.setIndexBuffer(indices.getIndexBuffer(indexCount), indices.getIndexType());
-            pass.drawIndexed(0, 0, indexCount, 1);
-        }
-
-        @Override
-        public void discardBatch() {
-            hasData = false;
-            indexCount = 0;
-        }
-
-        void close() {
-            discardBatch();
-            if (vertexBuffer != null) {
-                vertexBuffer.close();
-                vertexBuffer = null;
-            }
-            if (uniformBuffer != null) {
-                uniformBuffer.close();
-                uniformBuffer = null;
-            }
-            if (uniformData != null) {
-                MemoryUtil.memFree(uniformData);
-                uniformData = null;
-            }
-            if (allocator != null) {
-                allocator.close();
-                allocator = null;
-            }
         }
     }
 

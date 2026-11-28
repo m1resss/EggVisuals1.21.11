@@ -549,11 +549,71 @@ public final class Pipelines {
             .build()
     );
 
+    public static final RenderPipeline MENU_ASCII_FIELD = register(
+        RenderPipeline.builder()
+            .withLocation(Identifier.of(EggClient.MOD_ID, "pipeline/menu_ascii_field"))
+            .withVertexShader(Identifier.of(EggClient.MOD_ID, "core/menu/menu_bg"))
+            .withFragmentShader(Identifier.of(EggClient.MOD_ID, "core/menu/menu_ascii_field"))
+            .withUniform("MenuAsciiFieldData", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withCull(false)
+            .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, DrawMode.QUADS)
+            .build()
+    );
+
+    public static final RenderPipeline MENU_ASCII_AUX = register(
+        RenderPipeline.builder()
+            .withLocation(Identifier.of(EggClient.MOD_ID, "pipeline/menu_ascii_aux"))
+            .withVertexShader(Identifier.of(EggClient.MOD_ID, "core/menu/menu_bg"))
+            .withFragmentShader(Identifier.of(EggClient.MOD_ID, "core/menu/menu_ascii_aux"))
+            .withUniform("MenuAsciiAuxData", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withCull(false)
+            .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, DrawMode.QUADS)
+            .build()
+    );
+
+    public static final RenderPipeline MENU_ASCII_HALO = register(
+        RenderPipeline.builder()
+            .withLocation(Identifier.of(EggClient.MOD_ID, "pipeline/menu_ascii_halo"))
+            .withVertexShader(Identifier.of(EggClient.MOD_ID, "core/menu/menu_bg"))
+            .withFragmentShader(Identifier.of(EggClient.MOD_ID, "core/menu/menu_ascii_halo"))
+            .withSampler("Sampler0")
+            .withSampler("Sampler1")
+            .withSampler("Sampler2")
+            .withUniform("MenuAsciiHaloData", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withCull(false)
+            .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, DrawMode.QUADS)
+            .build()
+    );
+
+    public static final RenderPipeline MENU_ASCII_BLUR = register(
+        RenderPipeline.builder()
+            .withLocation(Identifier.of(EggClient.MOD_ID, "pipeline/menu_ascii_blur"))
+            .withVertexShader(Identifier.of(EggClient.MOD_ID, "core/menu/menu_bg"))
+            .withFragmentShader(Identifier.of(EggClient.MOD_ID, "core/menu/menu_ascii_blur"))
+            .withSampler("Sampler0")
+            .withUniform("MenuAsciiBlurData", UniformType.UNIFORM_BUFFER)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withCull(false)
+            .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, DrawMode.QUADS)
+            .build()
+    );
+
     public static final RenderPipeline MENU_BG = register(
         RenderPipeline.builder()
             .withLocation(Identifier.of(EggClient.MOD_ID, "pipeline/menu_bg"))
             .withVertexShader(Identifier.of(EggClient.MOD_ID, "core/menu/menu_bg"))
             .withFragmentShader(Identifier.of(EggClient.MOD_ID, "core/menu/menu_bg"))
+            .withSampler("Sampler0")
+            .withSampler("Sampler1")
+            .withSampler("Sampler2")
+            .withSampler("Sampler3")
             .withUniform("MenuBgData", UniformType.UNIFORM_BUFFER)
             .withBlend(BlendFunction.TRANSLUCENT)
             .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
