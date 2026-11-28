@@ -51,9 +51,9 @@ public final class ShahedKillRenderer {
     private static final float TURN_DUR_SEC = 0.48f;
     private static final float LOOK_START_SEC = 2.02f;
     private static final float LOOK_DUR_SEC = 0.44f;
-    private static final float DRONE_START_SEC = 0.85f;
+    private static final float DRONE_START_SEC = 1.35f;
     private static final float IMPACT_SEC = 2.75f;
-    private static final float TOTAL_SEC = 4.65f;
+    private static final float TOTAL_SEC = 4.95f;
     private static final long TOTAL_NANOS = (long) (TOTAL_SEC * 1_000_000_000.0);
     private static final int MAX_EFFECTS = 4;
     private static final float PX = 0.9375f / 16.0f;
@@ -86,7 +86,7 @@ public final class ShahedKillRenderer {
 
         Vec3d endPos = path.points[path.points.length - 1];
         Vec3d impactPos = endPos.add(0.0, 0.88, 0.0);
-        Vec3d skyStart = endPos.add(bx * 15.5, 16.5, bz * 15.5);
+        Vec3d skyStart = endPos.add(bx * 14.5, 22.0, bz * 14.5);
 
         instances.add(new ShahedInstance(
                 mc.world,
@@ -418,9 +418,9 @@ public final class ShahedKillRenderer {
 
             if (t >= DRONE_START_SEC && t < IMPACT_SEC) {
                 float diveU = (t - DRONE_START_SEC) / (IMPACT_SEC - DRONE_START_SEC);
-                float posU = diveU * (0.62f + 0.38f * diveU);
+                float posU = 0.14f * diveU + 0.86f * (float) Math.pow(diveU, 2.35);
                 Vec3d dronePos = evalDivePos(inst.skyStart, inst.impactPos, posU);
-                Vec3d aheadPos = evalDivePos(inst.skyStart, inst.impactPos, Math.min(1.0f, posU + 0.02f));
+                Vec3d aheadPos = evalDivePos(inst.skyStart, inst.impactPos, Math.min(1.0f, posU + 0.025f));
                 Vec3d dirVec = aheadPos.subtract(dronePos);
                 if (dirVec.lengthSquared() < 1e-6) {
                     dirVec = inst.impactPos.subtract(inst.skyStart);
@@ -484,98 +484,102 @@ public final class ShahedKillRenderer {
                     SoundCategory.PLAYERS, 1.35f, 0.65f, false);
         }
 
-        for (int i = 0; i < 42; i++) {
+        for (int i = 0; i < 55; i++) {
             double ang = random.nextDouble() * Math.PI * 2.0;
-            double radSpeed = 0.28 + random.nextDouble() * 1.25;
-            double vy = 5.8 + random.nextDouble() * 5.2;
-            float sz = 0.024f + random.nextFloat() * 0.022f;
-            float life = 1.25f + random.nextFloat() * 0.55f;
+            double radSpeed = 0.22 + random.nextDouble() * 1.15;
+            double vy = 8.4 + random.nextDouble() * 6.8;
+            float sz = 0.022f + random.nextFloat() * 0.022f;
+            float life = 1.45f + random.nextFloat() * 0.65f;
             int col = SOIL_PALETTE[random.nextInt(SOIL_PALETTE.length)];
             inst.soilClods.add(new SoilClod(
-                    ground.x + (random.nextDouble() - 0.5) * 0.42,
-                    ground.y + 0.08 + random.nextDouble() * 0.25,
-                    ground.z + (random.nextDouble() - 0.5) * 0.42,
+                    ground.x + (random.nextDouble() - 0.5) * 0.40,
+                    ground.y + 0.08 + random.nextDouble() * 0.28,
+                    ground.z + (random.nextDouble() - 0.5) * 0.40,
                     Math.cos(ang) * radSpeed, vy, Math.sin(ang) * radSpeed,
                     sz * (0.85f + random.nextFloat() * 0.45f),
                     sz * (0.70f + random.nextFloat() * 0.40f),
                     sz * (0.85f + random.nextFloat() * 0.45f),
                     life, col,
-                    (random.nextFloat() - 0.5f) * 480.0f,
-                    (random.nextFloat() - 0.5f) * 480.0f,
-                    (random.nextFloat() - 0.5f) * 480.0f
+                    (random.nextFloat() - 0.5f) * 520.0f,
+                    (random.nextFloat() - 0.5f) * 520.0f,
+                    (random.nextFloat() - 0.5f) * 520.0f
             ));
         }
 
-        for (int i = 0; i < 115; i++) {
+        for (int i = 0; i < 130; i++) {
             double ang = random.nextDouble() * Math.PI * 2.0;
-            double radSpeed = 0.85 + random.nextDouble() * 3.65;
-            double vy = 2.4 + random.nextDouble() * 5.6;
+            double radSpeed = 0.75 + random.nextDouble() * 3.45;
+            double vy = 3.8 + random.nextDouble() * 7.2;
             float sz = 0.011f + random.nextFloat() * 0.016f;
-            float life = 0.95f + random.nextFloat() * 0.75f;
+            float life = 1.15f + random.nextFloat() * 0.80f;
             int col = SOIL_PALETTE[random.nextInt(SOIL_PALETTE.length)];
             inst.soilClods.add(new SoilClod(
-                    ground.x + (random.nextDouble() - 0.5) * 0.58,
-                    ground.y + 0.05 + random.nextDouble() * 0.24,
-                    ground.z + (random.nextDouble() - 0.5) * 0.58,
+                    ground.x + (random.nextDouble() - 0.5) * 0.55,
+                    ground.y + 0.05 + random.nextDouble() * 0.25,
+                    ground.z + (random.nextDouble() - 0.5) * 0.55,
                     Math.cos(ang) * radSpeed, vy, Math.sin(ang) * radSpeed,
                     sz * (0.8f + random.nextFloat() * 0.5f),
                     sz * (0.65f + random.nextFloat() * 0.45f),
                     sz * (0.8f + random.nextFloat() * 0.5f),
                     life, col,
-                    (random.nextFloat() - 0.5f) * 620.0f,
-                    (random.nextFloat() - 0.5f) * 620.0f,
-                    (random.nextFloat() - 0.5f) * 620.0f
+                    (random.nextFloat() - 0.5f) * 650.0f,
+                    (random.nextFloat() - 0.5f) * 650.0f,
+                    (random.nextFloat() - 0.5f) * 650.0f
             ));
         }
 
         inst.flameTongues.add(new FlameWisp(
-                ground.x, ground.y + 0.55, ground.z,
-                0.0, 0.85, 0.0, 1.25f, 0.32f, 0, true
+                ground.x, ground.y + 0.65, ground.z,
+                0.0, 1.35, 0.0, 1.48f, 0.38f, 0, true
+        ));
+        inst.flameTongues.add(new FlameWisp(
+                ground.x, ground.y + 1.05, ground.z,
+                0.0, 1.95, 0.0, 1.05f, 0.44f, 1, true
         ));
 
-        for (int i = 0; i < 7; i++) {
-            double ang = (i / 7.0) * Math.PI * 2.0 + random.nextDouble() * 0.4;
-            double rad = 0.14 + random.nextDouble() * 0.30;
+        for (int i = 0; i < 12; i++) {
+            double ang = (i / 12.0) * Math.PI * 2.0 + random.nextDouble() * 0.4;
+            double rad = 0.14 + random.nextDouble() * 0.38;
             inst.flameTongues.add(new FlameWisp(
                     ground.x + Math.cos(ang) * rad,
-                    ground.y + 0.24 + random.nextDouble() * 0.32,
+                    ground.y + 0.28 + random.nextDouble() * 0.55,
                     ground.z + Math.sin(ang) * rad,
-                    Math.cos(ang) * 0.48,
-                    1.2 + random.nextDouble() * 1.3,
-                    Math.sin(ang) * 0.48,
-                    0.42f + random.nextFloat() * 0.24f,
-                    0.40f + random.nextFloat() * 0.26f,
-                    i + 1, false
+                    Math.cos(ang) * 0.55,
+                    1.6 + random.nextDouble() * 2.1,
+                    Math.sin(ang) * 0.55,
+                    0.50f + random.nextFloat() * 0.28f,
+                    0.46f + random.nextFloat() * 0.32f,
+                    i + 2, false
             ));
         }
 
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < 24; i++) {
             double ang = random.nextDouble() * Math.PI * 2.0;
             double rad = 0.15 + random.nextDouble() * 1.15;
             inst.smokePuffs.add(new SmokePuff(
-                    ground.x + Math.cos(ang) * 0.40,
-                    ground.y + 0.30 + random.nextDouble() * 0.65,
-                    ground.z + Math.sin(ang) * 0.40,
-                    Math.cos(ang) * rad * 0.80,
-                    1.35 + random.nextDouble() * 2.4,
-                    Math.sin(ang) * rad * 0.80,
-                    0.62f + random.nextFloat() * 0.52f,
-                    1.15f + random.nextFloat() * 0.65f,
+                    ground.x + Math.cos(ang) * 0.42,
+                    ground.y + 0.35 + random.nextDouble() * 0.85,
+                    ground.z + Math.sin(ang) * 0.42,
+                    Math.cos(ang) * rad * 0.72,
+                    2.35 + random.nextDouble() * 3.1,
+                    Math.sin(ang) * rad * 0.72,
+                    0.68f + random.nextFloat() * 0.58f,
+                    1.30f + random.nextFloat() * 0.70f,
                     random.nextFloat()
             ));
         }
 
-        for (int i = 0; i < 22; i++) {
+        for (int i = 0; i < 34; i++) {
             double ang = random.nextDouble() * Math.PI * 2.0;
-            double hSpeed = 0.8 + random.nextDouble() * 2.8;
-            double vy = 3.0 + random.nextDouble() * 4.5;
+            double hSpeed = 0.75 + random.nextDouble() * 2.9;
+            double vy = 4.2 + random.nextDouble() * 5.8;
             inst.embers.add(new EmberSpark(
                     ground.x + (random.nextDouble() - 0.5) * 0.35,
-                    ground.y + 0.28 + random.nextDouble() * 0.45,
+                    ground.y + 0.28 + random.nextDouble() * 0.55,
                     ground.z + (random.nextDouble() - 0.5) * 0.35,
                     Math.cos(ang) * hSpeed, vy, Math.sin(ang) * hSpeed,
                     0.022f + random.nextFloat() * 0.018f,
-                    0.55f + random.nextFloat() * 0.45f,
+                    0.65f + random.nextFloat() * 0.50f,
                     inst.fireColor
             ));
         }
