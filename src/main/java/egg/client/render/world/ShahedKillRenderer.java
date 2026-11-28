@@ -8,6 +8,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.BuiltBuffer;
 import net.minecraft.client.render.Camera;
+import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
@@ -24,19 +25,24 @@ import net.minecraft.client.render.state.CameraRenderState;
 import net.minecraft.client.util.BufferAllocator;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.client.world.ClientWorld;
+import net.minecraft.entity.player.PlayerSkinType;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 public final class ShahedKillRenderer {
@@ -50,27 +56,23 @@ public final class ShahedKillRenderer {
     private static final float TOTAL_SEC = 4.65f;
     private static final long TOTAL_NANOS = (long) (TOTAL_SEC * 1_000_000_000.0);
     private static final int MAX_EFFECTS = 4;
+    private static final float PX = 0.9375f / 16.0f;
 
     private static final int[] SOIL_PALETTE = {
             0x18130E,
             0x120E0B,
-            0x221A13,
+            0x201812,
             0x0E0B09,
-            0x2B2118,
-            0x1C1510
+            0x281F17,
+            0x1A1410
     };
 
     private final List<ShahedInstance> instances = new ArrayList<>();
+    private final Map<EntityRenderState, PoseSnapshot> pendingPoses = new IdentityHashMap<>();
     private final Random random = new Random();
     private final BufferAllocator fireAlloc = new BufferAllocator(8192);
-    private ShahedInstance renderingInstance;
-    private float renderingWalkAmp;
-    private float renderingWalkPhase;
-    private float renderingTurnU;
-    private float renderingLookU;
-    private float renderingTime;
 
-    public boolean spawn(MinecraftClient mc, Vec3d origin, EntityRenderState model, boolean sound) {
+    public boolean spawn(MinecraftClient mc, Vec3d origin, EntityRenderState model, boolean sound, int fireColor) {
         if (mc == null || mc.world == null || mc.player == null || model == null) return false;
         if (instances.size() >= MAX_EFFECTS) {
             instances.removeFirst();
@@ -95,56 +97,45 @@ public final class ShahedKillRenderer {
                 endPos,
                 impactPos,
                 skyStart,
-                sound
+                sound,
+                fireColor
         ));
         return true;
     }
 
     public boolean isRendering(EntityRenderState state) {
-        return renderingInstance != null && renderingInstance.model == state;
+        return pendingPoses.containsKey(state);
     }
 
     public boolean applyPose(BipedEntityRenderState state, BipedEntityModel<?> model) {
-        if (renderingInstance == null || renderingInstance.model != state) {
+        PoseSnapshot pose = pendingPoses.get(state);
+        if (pose == null) {
             return false;
         }
-        float amp = renderingWalkAmp;
-        float phase = renderingWalkPhase;
-        float turnU = renderingTurnU;
-        float lookU = renderingLookU;
-        float t = renderingTime;
+        model.body.yaw = pose.chestYaw;
+        model.body.roll = pose.chestRoll;
+        model.body.pitch = pose.chestPitch;
 
-        float strideSin = MathHelper.sin(phase);
-        float strideCos = MathHelper.cos(phase);
-        float turnStep = MathHelper.sin(turnU * MathHelper.PI);
+        model.rightLeg.pitch = pose.rThigh;
+        model.leftLeg.pitch = pose.lThigh;
+        model.rightLeg.roll = -0.025f;
+        model.leftLeg.roll = 0.025f;
 
-        model.body.yaw = strideSin * 0.09f * amp;
-        model.body.roll = strideCos * 0.03f * amp;
-        model.body.pitch = 0.075f * amp - 0.16f * lookU;
+        model.rightArm.pitch = pose.rShoulderPitch;
+        model.leftArm.pitch = pose.lShoulderPitch;
+        model.rightArm.yaw = pose.rShoulderYaw;
+        model.leftArm.yaw = pose.lShoulderYaw;
+        model.rightArm.roll = pose.rShoulderRoll;
+        model.leftArm.roll = pose.lShoulderRoll;
 
-        model.rightLeg.pitch = strideSin * 0.56f * amp + turnStep * 0.24f * (1.0f - lookU);
-        model.leftLeg.pitch = -strideSin * 0.56f * amp - turnStep * 0.18f * (1.0f - lookU);
-        model.rightLeg.yaw = 0.03f * lookU;
-        model.leftLeg.yaw = -0.03f * lookU;
-        model.rightLeg.roll = 0.025f;
-        model.leftLeg.roll = -0.025f;
-
-        float idleSway = MathHelper.sin(t * 2.2f) * 0.025f;
-        model.rightArm.pitch = -strideSin * 0.44f * amp - 0.06f - 0.34f * lookU + idleSway;
-        model.leftArm.pitch = strideSin * 0.44f * amp - 0.06f - 0.28f * lookU - idleSway;
-        model.rightArm.yaw = -model.body.yaw * 0.45f;
-        model.leftArm.yaw = -model.body.yaw * 0.45f;
-        model.rightArm.roll = 0.07f + MathHelper.cos(phase * 2.0f) * 0.02f * amp + 0.22f * lookU;
-        model.leftArm.roll = -0.07f - MathHelper.cos(phase * 2.0f) * 0.02f * amp - 0.20f * lookU;
-
-        float lookWave = MathHelper.sin(t * 2.4f) * 0.07f * amp;
-        model.head.yaw = -model.body.yaw * 0.55f + lookWave + MathHelper.sin(t * 6.5f) * 0.03f * lookU;
-        model.head.pitch = (-0.04f + Math.abs(strideCos) * 0.035f * amp) * (1.0f - lookU) - 1.08f * lookU;
-        model.head.roll = strideCos * 0.02f * amp;
+        model.head.yaw = pose.headYaw;
+        model.head.pitch = pose.headPitch;
+        model.head.roll = pose.headRoll;
         return true;
     }
 
     public void queueModels(MinecraftClient mc, MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState camera) {
+        pendingPoses.clear();
         if (mc == null || mc.world == null || instances.isEmpty()) return;
         long now = System.nanoTime();
         instances.removeIf(inst -> inst.world != mc.world || now - inst.startedNanos >= TOTAL_NANOS);
@@ -166,38 +157,242 @@ public final class ShahedKillRenderer {
             float turnU = smooth((t - TURN_START_SEC) / TURN_DUR_SEC);
             float lookU = smooth((t - LOOK_START_SEC) / LOOK_DUR_SEC);
 
-            float turnStepBob = MathHelper.sin(turnU * MathHelper.PI) * 0.03f;
-            float hipBob = Math.abs(MathHelper.sin(walkPhase)) * 0.045f * walkAmp + turnStepBob;
+            PoseSnapshot pose = computePose(walkAmp, walkPhase, turnU, lookU, t);
+            float bodyYaw = inst.walkYaw + 172.0f * turnU;
+            int light = WorldRenderer.getLightmapCoordinates(mc.world, BlockPos.ofFloored(pos.x, pos.y + 0.9, pos.z));
 
-            EntityRenderState state = inst.model;
-            if (state instanceof LivingEntityRenderState living) {
-                living.bodyYaw = inst.walkYaw + 172.0f * turnU;
-                living.relativeHeadYaw = 0.0f;
-                living.pitch = 0.0f;
-                living.limbSwingAmplitude = 0.0f;
-                living.limbSwingAnimationProgress = 0.0f;
-            }
-            if (state instanceof PlayerEntityRenderState player) {
-                player.handSwingProgress = 0.0f;
-            }
-            state.light = WorldRenderer.getLightmapCoordinates(mc.world, BlockPos.ofFloored(pos.x, pos.y + 0.9, pos.z));
+            if (inst.model instanceof PlayerEntityRenderState playerState && playerState.skinTextures != null && playerState.skinTextures.body() != null) {
+                Identifier skinTex = playerState.skinTextures.body().texturePath();
+                boolean slim = playerState.skinTextures.model() == PlayerSkinType.SLIM;
+                Vec3d offset = pos.subtract(camera.pos);
 
-            Vec3d offset = pos.add(0.0, hipBob, 0.0).subtract(camera.pos);
-            matrices.push();
-            renderingInstance = inst;
-            renderingWalkAmp = walkAmp;
-            renderingWalkPhase = walkPhase;
-            renderingTurnU = turnU;
-            renderingLookU = lookU;
-            renderingTime = t;
-            try {
+                matrices.push();
+                matrices.translate(offset.x, offset.y, offset.z);
+                matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(-bodyYaw));
+                queue.submitCustom(matrices, RenderLayers.entityTranslucent(skinTex),
+                        (entry, vc) -> renderArticulatedPlayer(entry, vc, playerState, pose, slim, light));
+                matrices.pop();
+            } else {
+                EntityRenderState state = inst.model;
+                if (state instanceof LivingEntityRenderState living) {
+                    living.bodyYaw = bodyYaw;
+                    living.relativeHeadYaw = 0.0f;
+                    living.pitch = 0.0f;
+                    living.limbSwingAmplitude = 0.0f;
+                    living.limbSwingAnimationProgress = 0.0f;
+                }
+                state.light = light;
+                pendingPoses.put(state, pose);
+
+                Vec3d offset = pos.add(0.0, pose.hipY - 12.0f * PX, 0.0).subtract(camera.pos);
+                matrices.push();
                 matrices.translate(offset.x, offset.y, offset.z);
                 manager.getRenderer(state).render(state, matrices, queue, camera);
-            } finally {
-                renderingInstance = null;
                 matrices.pop();
             }
         }
+    }
+
+    private static PoseSnapshot computePose(float amp, float phase, float turnU, float lookU, float t) {
+        float s = MathHelper.sin(phase);
+        float c = MathHelper.cos(phase);
+        float turnStep = MathHelper.sin(turnU * MathHelper.PI);
+
+        float rThigh = (-0.50f * c * amp) - turnStep * 0.22f * (1.0f - lookU);
+        float lThigh = (0.50f * c * amp) + turnStep * 0.16f * (1.0f - lookU);
+
+        float rKneeSwing = Math.max(0.0f, -s) * 0.88f;
+        float lKneeSwing = Math.max(0.0f, s) * 0.88f;
+        float loadFlex = Math.max(0.0f, MathHelper.sin(phase * 2.0f)) * 0.16f;
+        float rKnee = (0.05f + rKneeSwing + loadFlex) * amp + turnStep * 0.34f * (1.0f - lookU) + 0.10f * lookU;
+        float lKnee = (0.05f + lKneeSwing + loadFlex) * amp + turnStep * 0.20f * (1.0f - lookU) + 0.06f * lookU;
+
+        float hipY = 12.0f * PX - 0.048f * (c * c) * amp + Math.abs(s) * 0.022f * amp + turnStep * 0.022f * (1.0f - lookU);
+        float hipX = s * 0.024f * amp;
+        float hipRoll = s * 0.042f * amp;
+
+        float chestYaw = -c * 0.10f * amp;
+        float chestRoll = -s * 0.035f * amp;
+        float chestPitch = 0.085f * amp - 0.14f * lookU;
+
+        float idleSway = MathHelper.sin(t * 2.1f) * 0.025f;
+        float rShoulderPitch = (0.36f * c - 0.03f) * amp - 0.30f * lookU + idleSway;
+        float lShoulderPitch = (-0.36f * c - 0.03f) * amp - 0.25f * lookU - idleSway;
+        float rShoulderYaw = chestYaw * 0.35f;
+        float lShoulderYaw = chestYaw * 0.35f;
+        float rShoulderRoll = -0.06f - 0.02f * s * amp - 0.22f * lookU;
+        float lShoulderRoll = 0.06f + 0.02f * s * amp + 0.20f * lookU;
+
+        float rElbow = -0.08f - (0.14f + 0.28f * Math.max(0.0f, -c)) * amp - 0.52f * lookU;
+        float lElbow = -0.08f - (0.14f + 0.28f * Math.max(0.0f, c)) * amp - 0.46f * lookU;
+
+        float headYaw = -chestYaw * 0.55f + MathHelper.sin(t * 2.3f) * 0.07f * amp + MathHelper.sin(t * 6.5f) * 0.03f * lookU;
+        float headPitch = (0.04f - Math.abs(c) * 0.03f * amp) * (1.0f - lookU) - 0.96f * lookU;
+        float headRoll = -chestRoll * 0.4f;
+
+        return new PoseSnapshot(
+                hipX, hipY, hipRoll,
+                rThigh, rKnee, lThigh, lKnee,
+                chestYaw, chestPitch, chestRoll,
+                rShoulderPitch, rShoulderYaw, rShoulderRoll, rElbow,
+                lShoulderPitch, lShoulderYaw, lShoulderRoll, lElbow,
+                headYaw, headPitch, headRoll
+        );
+    }
+
+    private static void renderArticulatedPlayer(MatrixStack.Entry baseEntry, VertexConsumer vc, PlayerEntityRenderState st,
+                                                PoseSnapshot p, boolean slim, int light) {
+        MatrixStack m = new MatrixStack();
+        m.peek().getPositionMatrix().set(baseEntry.getPositionMatrix());
+        m.peek().getNormalMatrix().set(baseEntry.getNormalMatrix());
+
+        m.translate(p.hipX, p.hipY, 0.0f);
+        m.multiply(RotationAxis.POSITIVE_Z.rotation(p.hipRoll));
+
+        m.push();
+        m.translate(-2.0f * PX, 0.0f, 0.0f);
+        m.multiply(RotationAxis.POSITIVE_Z.rotation(-0.022f));
+        m.multiply(RotationAxis.POSITIVE_X.rotation(p.rThigh));
+        emitSkinPart(m.peek(), vc, light, -2.0f, -6.0f, -2.0f, 4.0f, 6.0f, 4.0f, 0, 16, 4, 6, 4, false);
+        if (st.rightPantsLegVisible) {
+            emitSkinPart(m.peek(), vc, light, -2.0f, -6.0f, -2.0f, 4.0f, 6.0f, 4.0f, 0, 32, 4, 6, 4, true);
+        }
+        m.translate(0.0f, -6.0f * PX, 0.0f);
+        m.multiply(RotationAxis.POSITIVE_X.rotation(p.rKnee));
+        emitSkinPart(m.peek(), vc, light, -2.0f, -6.0f, -2.0f, 4.0f, 6.0f, 4.0f, 0, 22, 4, 6, 4, false);
+        if (st.rightPantsLegVisible) {
+            emitSkinPart(m.peek(), vc, light, -2.0f, -6.0f, -2.0f, 4.0f, 6.0f, 4.0f, 0, 38, 4, 6, 4, true);
+        }
+        m.pop();
+
+        m.push();
+        m.translate(2.0f * PX, 0.0f, 0.0f);
+        m.multiply(RotationAxis.POSITIVE_Z.rotation(0.022f));
+        m.multiply(RotationAxis.POSITIVE_X.rotation(p.lThigh));
+        emitSkinPart(m.peek(), vc, light, -2.0f, -6.0f, -2.0f, 4.0f, 6.0f, 4.0f, 16, 48, 4, 6, 4, false);
+        if (st.leftPantsLegVisible) {
+            emitSkinPart(m.peek(), vc, light, -2.0f, -6.0f, -2.0f, 4.0f, 6.0f, 4.0f, 0, 48, 4, 6, 4, true);
+        }
+        m.translate(0.0f, -6.0f * PX, 0.0f);
+        m.multiply(RotationAxis.POSITIVE_X.rotation(p.lKnee));
+        emitSkinPart(m.peek(), vc, light, -2.0f, -6.0f, -2.0f, 4.0f, 6.0f, 4.0f, 16, 54, 4, 6, 4, false);
+        if (st.leftPantsLegVisible) {
+            emitSkinPart(m.peek(), vc, light, -2.0f, -6.0f, -2.0f, 4.0f, 6.0f, 4.0f, 0, 54, 4, 6, 4, true);
+        }
+        m.pop();
+
+        m.push();
+        m.multiply(RotationAxis.POSITIVE_Y.rotation(p.chestYaw));
+        m.multiply(RotationAxis.POSITIVE_X.rotation(p.chestPitch));
+        m.multiply(RotationAxis.POSITIVE_Z.rotation(p.chestRoll));
+        emitSkinPart(m.peek(), vc, light, -4.0f, 0.0f, -2.0f, 8.0f, 12.0f, 4.0f, 16, 16, 8, 12, 4, false);
+        if (st.jacketVisible) {
+            emitSkinPart(m.peek(), vc, light, -4.0f, 0.0f, -2.0f, 8.0f, 12.0f, 4.0f, 16, 32, 8, 12, 4, true);
+        }
+
+        m.push();
+        m.translate(0.0f, 12.0f * PX, 0.0f);
+        m.multiply(RotationAxis.POSITIVE_Y.rotation(p.headYaw));
+        m.multiply(RotationAxis.POSITIVE_X.rotation(p.headPitch));
+        m.multiply(RotationAxis.POSITIVE_Z.rotation(p.headRoll));
+        emitSkinPart(m.peek(), vc, light, -4.0f, 0.0f, -4.0f, 8.0f, 8.0f, 8.0f, 0, 0, 8, 8, 8, false);
+        if (st.hatVisible) {
+            emitSkinPart(m.peek(), vc, light, -4.0f, 0.0f, -4.0f, 8.0f, 8.0f, 8.0f, 32, 0, 8, 8, 8, true);
+        }
+        m.pop();
+
+        int armW = slim ? 3 : 4;
+        float armPivotX = 4.0f + armW * 0.5f;
+
+        m.push();
+        m.translate(-armPivotX * PX, 11.0f * PX, 0.0f);
+        m.multiply(RotationAxis.POSITIVE_Z.rotation(p.rShoulderRoll));
+        m.multiply(RotationAxis.POSITIVE_Y.rotation(p.rShoulderYaw));
+        m.multiply(RotationAxis.POSITIVE_X.rotation(p.rShoulderPitch));
+        emitSkinPart(m.peek(), vc, light, -armW * 0.5f, -5.0f, -2.0f, armW, 6.0f, 4.0f, 40, 16, armW, 6, 4, false);
+        if (st.rightSleeveVisible) {
+            emitSkinPart(m.peek(), vc, light, -armW * 0.5f, -5.0f, -2.0f, armW, 6.0f, 4.0f, 40, 32, armW, 6, 4, true);
+        }
+        m.translate(0.0f, -5.0f * PX, 0.0f);
+        m.multiply(RotationAxis.POSITIVE_X.rotation(p.rElbow));
+        emitSkinPart(m.peek(), vc, light, -armW * 0.5f, -6.0f, -2.0f, armW, 6.0f, 4.0f, 40, 22, armW, 6, 4, false);
+        if (st.rightSleeveVisible) {
+            emitSkinPart(m.peek(), vc, light, -armW * 0.5f, -6.0f, -2.0f, armW, 6.0f, 4.0f, 40, 38, armW, 6, 4, true);
+        }
+        m.pop();
+
+        m.push();
+        m.translate(armPivotX * PX, 11.0f * PX, 0.0f);
+        m.multiply(RotationAxis.POSITIVE_Z.rotation(p.lShoulderRoll));
+        m.multiply(RotationAxis.POSITIVE_Y.rotation(p.lShoulderYaw));
+        m.multiply(RotationAxis.POSITIVE_X.rotation(p.lShoulderPitch));
+        emitSkinPart(m.peek(), vc, light, -armW * 0.5f, -5.0f, -2.0f, armW, 6.0f, 4.0f, 32, 48, armW, 6, 4, false);
+        if (st.leftSleeveVisible) {
+            emitSkinPart(m.peek(), vc, light, -armW * 0.5f, -5.0f, -2.0f, armW, 6.0f, 4.0f, 48, 48, armW, 6, 4, true);
+        }
+        m.translate(0.0f, -5.0f * PX, 0.0f);
+        m.multiply(RotationAxis.POSITIVE_X.rotation(p.lElbow));
+        emitSkinPart(m.peek(), vc, light, -armW * 0.5f, -6.0f, -2.0f, armW, 6.0f, 4.0f, 32, 54, armW, 6, 4, false);
+        if (st.leftSleeveVisible) {
+            emitSkinPart(m.peek(), vc, light, -armW * 0.5f, -6.0f, -2.0f, armW, 6.0f, 4.0f, 48, 54, armW, 6, 4, true);
+        }
+        m.pop();
+
+        m.pop();
+    }
+
+    private static void emitSkinPart(MatrixStack.Entry entry, VertexConsumer vc, int light,
+                                     float x0Px, float y0Px, float z0Px, float wPx, float hPx, float dPx,
+                                     int texU, int texV, int tw, int th, int td, boolean overlay) {
+        float inf = overlay ? 0.25f * PX : 0.0f;
+        float x1 = x0Px * PX - inf;
+        float y1 = y0Px * PX - inf;
+        float z1 = z0Px * PX - inf;
+        float x2 = (x0Px + wPx) * PX + inf;
+        float y2 = (y0Px + hPx) * PX + inf;
+        float z2 = (z0Px + dPx) * PX + inf;
+
+        float inv = 1.0f / 64.0f;
+        float uF0 = (texU + td) * inv;
+        float uF1 = (texU + td + tw) * inv;
+        float vF0 = (texV + td) * inv;
+        float vF1 = (texV + td + th) * inv;
+
+        float uB0 = (texU + td + tw + td) * inv;
+        float uB1 = (texU + td + tw + td + tw) * inv;
+
+        float uR0 = texU * inv;
+        float uR1 = (texU + td) * inv;
+
+        float uL0 = (texU + td + tw) * inv;
+        float uL1 = (texU + td + tw + td) * inv;
+
+        float uT0 = (texU + td) * inv;
+        float uT1 = (texU + td + tw) * inv;
+        float vT0 = texV * inv;
+        float vT1 = (texV + td) * inv;
+
+        float uBot0 = (texU + td + tw) * inv;
+        float uBot1 = (texU + td + tw + tw) * inv;
+
+        emitTexturedQuad(entry, vc, light, x1, y2, z2, uF0, vF0, x1, y1, z2, uF0, vF1, x2, y1, z2, uF1, vF1, x2, y2, z2, uF1, vF0, 0, 0, 1);
+        emitTexturedQuad(entry, vc, light, x2, y2, z1, uB0, vF0, x2, y1, z1, uB0, vF1, x1, y1, z1, uB1, vF1, x1, y2, z1, uB1, vF0, 0, 0, -1);
+        emitTexturedQuad(entry, vc, light, x1, y2, z1, uR0, vF0, x1, y1, z1, uR0, vF1, x1, y1, z2, uR1, vF1, x1, y2, z2, uR1, vF0, -1, 0, 0);
+        emitTexturedQuad(entry, vc, light, x2, y2, z2, uL0, vF0, x2, y1, z2, uL0, vF1, x2, y1, z1, uL1, vF1, x2, y2, z1, uL1, vF0, 1, 0, 0);
+        emitTexturedQuad(entry, vc, light, x1, y2, z1, uT0, vT0, x1, y2, z2, uT0, vT1, x2, y2, z2, uT1, vT1, x2, y2, z1, uT1, vT0, 0, 1, 0);
+        emitTexturedQuad(entry, vc, light, x1, y1, z2, uBot0, vT0, x1, y1, z1, uBot0, vT1, x2, y1, z1, uBot1, vT1, x2, y1, z2, uBot1, vT0, 0, -1, 0);
+    }
+
+    private static void emitTexturedQuad(MatrixStack.Entry entry, VertexConsumer vc, int light,
+                                         float x0, float y0, float z0, float u0, float v0,
+                                         float x1, float y1, float z1, float u1, float v1,
+                                         float x2, float y2, float z2, float u2, float v2,
+                                         float x3, float y3, float z3, float u3, float v3,
+                                         float nx, float ny, float nz) {
+        vc.vertex(entry, x0, y0, z0).color(255, 255, 255, 255).texture(u0, v0).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+        vc.vertex(entry, x1, y1, z1).color(255, 255, 255, 255).texture(u1, v1).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+        vc.vertex(entry, x2, y2, z2).color(255, 255, 255, 255).texture(u2, v2).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
+        vc.vertex(entry, x3, y3, z3).color(255, 255, 255, 255).texture(u3, v3).overlay(OverlayTexture.DEFAULT_UV).light(light).normal(entry, nx, ny, nz);
     }
 
     public void renderWorld3D(MinecraftClient mc, MatrixStack matrices, Camera camera, VertexConsumerProvider immediate, Vec3d camPos) {
@@ -244,7 +439,6 @@ public final class ShahedKillRenderer {
                             (random.nextDouble() - 0.5) * 0.35,
                             0.22f + random.nextFloat() * 0.12f,
                             0.55f,
-                            0.18f,
                             random.nextFloat()
                     ));
                 }
@@ -259,7 +453,7 @@ public final class ShahedKillRenderer {
 
             if (inst.exploded) {
                 VertexConsumer quadBuf = immediate.getBuffer(RenderLayers.debugQuads());
-                updateAndRenderSoilClods(mc.world, inst, quadBuf, camPos, dt, t, lightDir);
+                updateAndRenderSoilClods(mc.world, inst, quadBuf, camPos, dt, lightDir);
                 updateAndRenderEmbers(inst, quadBuf, camPos, dt);
             }
 
@@ -290,99 +484,99 @@ public final class ShahedKillRenderer {
                     SoundCategory.PLAYERS, 1.35f, 0.65f, false);
         }
 
-        for (int i = 0; i < 45; i++) {
+        for (int i = 0; i < 42; i++) {
             double ang = random.nextDouble() * Math.PI * 2.0;
-            double radSpeed = 0.35 + random.nextDouble() * 1.45;
-            double vy = 6.2 + random.nextDouble() * 5.6;
-            float sz = 0.085f + random.nextFloat() * 0.095f;
-            float life = 1.35f + random.nextFloat() * 0.55f;
+            double radSpeed = 0.28 + random.nextDouble() * 1.25;
+            double vy = 5.8 + random.nextDouble() * 5.2;
+            float sz = 0.024f + random.nextFloat() * 0.022f;
+            float life = 1.25f + random.nextFloat() * 0.55f;
             int col = SOIL_PALETTE[random.nextInt(SOIL_PALETTE.length)];
             inst.soilClods.add(new SoilClod(
-                    ground.x + (random.nextDouble() - 0.5) * 0.45,
-                    ground.y + 0.12 + random.nextDouble() * 0.35,
-                    ground.z + (random.nextDouble() - 0.5) * 0.45,
+                    ground.x + (random.nextDouble() - 0.5) * 0.42,
+                    ground.y + 0.08 + random.nextDouble() * 0.25,
+                    ground.z + (random.nextDouble() - 0.5) * 0.42,
                     Math.cos(ang) * radSpeed, vy, Math.sin(ang) * radSpeed,
-                    sz * (0.85f + random.nextFloat() * 0.5f),
-                    sz * (0.70f + random.nextFloat() * 0.45f),
-                    sz * (0.85f + random.nextFloat() * 0.5f),
+                    sz * (0.85f + random.nextFloat() * 0.45f),
+                    sz * (0.70f + random.nextFloat() * 0.40f),
+                    sz * (0.85f + random.nextFloat() * 0.45f),
                     life, col,
-                    (random.nextFloat() - 0.5f) * 420.0f,
-                    (random.nextFloat() - 0.5f) * 420.0f,
-                    (random.nextFloat() - 0.5f) * 420.0f
+                    (random.nextFloat() - 0.5f) * 480.0f,
+                    (random.nextFloat() - 0.5f) * 480.0f,
+                    (random.nextFloat() - 0.5f) * 480.0f
             ));
         }
 
-        for (int i = 0; i < 72; i++) {
+        for (int i = 0; i < 115; i++) {
             double ang = random.nextDouble() * Math.PI * 2.0;
-            double radSpeed = 1.65 + random.nextDouble() * 3.85;
-            double vy = 2.6 + random.nextDouble() * 4.5;
-            float sz = 0.065f + random.nextFloat() * 0.085f;
-            float life = 1.15f + random.nextFloat() * 0.70f;
+            double radSpeed = 0.85 + random.nextDouble() * 3.65;
+            double vy = 2.4 + random.nextDouble() * 5.6;
+            float sz = 0.011f + random.nextFloat() * 0.016f;
+            float life = 0.95f + random.nextFloat() * 0.75f;
             int col = SOIL_PALETTE[random.nextInt(SOIL_PALETTE.length)];
             inst.soilClods.add(new SoilClod(
-                    ground.x + (random.nextDouble() - 0.5) * 0.65,
-                    ground.y + 0.08 + random.nextDouble() * 0.30,
-                    ground.z + (random.nextDouble() - 0.5) * 0.65,
+                    ground.x + (random.nextDouble() - 0.5) * 0.58,
+                    ground.y + 0.05 + random.nextDouble() * 0.24,
+                    ground.z + (random.nextDouble() - 0.5) * 0.58,
                     Math.cos(ang) * radSpeed, vy, Math.sin(ang) * radSpeed,
-                    sz * (0.8f + random.nextFloat() * 0.6f),
-                    sz * (0.65f + random.nextFloat() * 0.5f),
-                    sz * (0.8f + random.nextFloat() * 0.6f),
+                    sz * (0.8f + random.nextFloat() * 0.5f),
+                    sz * (0.65f + random.nextFloat() * 0.45f),
+                    sz * (0.8f + random.nextFloat() * 0.5f),
                     life, col,
-                    (random.nextFloat() - 0.5f) * 560.0f,
-                    (random.nextFloat() - 0.5f) * 560.0f,
-                    (random.nextFloat() - 0.5f) * 560.0f
+                    (random.nextFloat() - 0.5f) * 620.0f,
+                    (random.nextFloat() - 0.5f) * 620.0f,
+                    (random.nextFloat() - 0.5f) * 620.0f
             ));
         }
 
         inst.flameTongues.add(new FlameWisp(
                 ground.x, ground.y + 0.55, ground.z,
-                0.0, 0.9, 0.0, 1.35f, 0.34f, random.nextFloat(), true
+                0.0, 0.85, 0.0, 1.25f, 0.32f, 0, true
         ));
 
         for (int i = 0; i < 7; i++) {
             double ang = (i / 7.0) * Math.PI * 2.0 + random.nextDouble() * 0.4;
-            double rad = 0.15 + random.nextDouble() * 0.35;
+            double rad = 0.14 + random.nextDouble() * 0.30;
             inst.flameTongues.add(new FlameWisp(
                     ground.x + Math.cos(ang) * rad,
-                    ground.y + 0.25 + random.nextDouble() * 0.35,
+                    ground.y + 0.24 + random.nextDouble() * 0.32,
                     ground.z + Math.sin(ang) * rad,
-                    Math.cos(ang) * 0.55,
-                    1.3 + random.nextDouble() * 1.4,
-                    Math.sin(ang) * 0.55,
-                    0.46f + random.nextFloat() * 0.28f,
-                    0.42f + random.nextFloat() * 0.28f,
-                    random.nextFloat(), false
+                    Math.cos(ang) * 0.48,
+                    1.2 + random.nextDouble() * 1.3,
+                    Math.sin(ang) * 0.48,
+                    0.42f + random.nextFloat() * 0.24f,
+                    0.40f + random.nextFloat() * 0.26f,
+                    i + 1, false
             ));
         }
 
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < 20; i++) {
             double ang = random.nextDouble() * Math.PI * 2.0;
-            double rad = 0.2 + random.nextDouble() * 1.25;
+            double rad = 0.15 + random.nextDouble() * 1.15;
             inst.smokePuffs.add(new SmokePuff(
-                    ground.x + Math.cos(ang) * 0.45,
-                    ground.y + 0.35 + random.nextDouble() * 0.7,
-                    ground.z + Math.sin(ang) * 0.45,
-                    Math.cos(ang) * rad * 0.85,
-                    1.35 + random.nextDouble() * 2.2,
-                    Math.sin(ang) * rad * 0.85,
-                    0.65f + random.nextFloat() * 0.55f,
+                    ground.x + Math.cos(ang) * 0.40,
+                    ground.y + 0.30 + random.nextDouble() * 0.65,
+                    ground.z + Math.sin(ang) * 0.40,
+                    Math.cos(ang) * rad * 0.80,
+                    1.35 + random.nextDouble() * 2.4,
+                    Math.sin(ang) * rad * 0.80,
+                    0.62f + random.nextFloat() * 0.52f,
                     1.15f + random.nextFloat() * 0.65f,
-                    i < 6 ? 0.55f : 0.15f,
                     random.nextFloat()
             ));
         }
 
         for (int i = 0; i < 22; i++) {
             double ang = random.nextDouble() * Math.PI * 2.0;
-            double hSpeed = 0.8 + random.nextDouble() * 3.0;
-            double vy = 3.0 + random.nextDouble() * 4.8;
+            double hSpeed = 0.8 + random.nextDouble() * 2.8;
+            double vy = 3.0 + random.nextDouble() * 4.5;
             inst.embers.add(new EmberSpark(
-                    ground.x + (random.nextDouble() - 0.5) * 0.4,
-                    ground.y + 0.3 + random.nextDouble() * 0.5,
-                    ground.z + (random.nextDouble() - 0.5) * 0.4,
+                    ground.x + (random.nextDouble() - 0.5) * 0.35,
+                    ground.y + 0.28 + random.nextDouble() * 0.45,
+                    ground.z + (random.nextDouble() - 0.5) * 0.35,
                     Math.cos(ang) * hSpeed, vy, Math.sin(ang) * hSpeed,
-                    0.025f + random.nextFloat() * 0.022f,
-                    0.55f + random.nextFloat() * 0.45f
+                    0.022f + random.nextFloat() * 0.018f,
+                    0.55f + random.nextFloat() * 0.45f,
+                    inst.fireColor
             ));
         }
     }
@@ -430,6 +624,10 @@ public final class ShahedKillRenderer {
 
             for (ShahedInstance inst : instances) {
                 float t = (now - inst.startedNanos) / 1_000_000_000.0f;
+                int fr = (inst.fireColor >> 16) & 0xFF;
+                int fg = (inst.fireColor >> 8) & 0xFF;
+                int fb = inst.fireColor & 0xFF;
+
                 if (inst.exploded) {
                     float expT = t - IMPACT_SEC;
                     float scorchFade = smooth(expT / 0.12f) * (1.0f - smooth((expT - 1.25f) / 0.60f));
@@ -449,15 +647,15 @@ public final class ShahedKillRenderer {
                 for (SmokePuff s : inst.smokePuffs) {
                     float prog = s.age / s.life;
                     float fade = smooth(prog / 0.15f) * (1.0f - smooth((prog - 0.35f) / 0.65f));
-                    int a = Math.round(165.0f * fade);
+                    int a = Math.round(160.0f * fade);
                     if (a <= 2) continue;
                     float sz = s.baseSize * (0.7f + prog * 1.15f);
-                    float emberMix = Math.max(0.0f, s.emberGlow * (1.0f - prog * 2.4f));
-                    int rCol = Math.round(emberMix * 255.0f);
-                    int gCol = Math.round(s.seed * 255.0f);
-                    int bCol = Math.round(prog * 255.0f);
+                    float glowScale = Math.max(0.0f, 1.0f - prog * 2.6f);
+                    int sr = Math.round(fr * glowScale);
+                    int sg = Math.round(fg * glowScale);
+                    int sb = Math.round(fb * glowScale);
                     emitBillboard(buf, s.x - camPos.x, s.y - camPos.y, s.z - camPos.z,
-                            right, up, sz, sz, 4.0f, rCol, gCol, bCol, a);
+                            right, up, sz, sz, 4.0f, sr, sg, sb, a, s.seed);
                 }
 
                 for (FlameWisp f : inst.flameTongues) {
@@ -469,10 +667,9 @@ public final class ShahedKillRenderer {
                     if (a <= 2) continue;
                     float hw = f.isCoreBlast ? f.size * (0.55f + prog * 0.75f) : f.size * (0.65f + 0.35f * (1.0f - prog));
                     float hh = f.isCoreBlast ? hw : hw * 1.38f;
-                    int gCol = Math.round(((f.age * 1.2f) % 1.0f) * 255.0f);
-                    int bCol = Math.round(f.seed * 255.0f);
+                    int cell = 12 + f.seedIndex * 3 + Math.round(f.age * 16.0f);
                     emitBillboard(buf, f.x - camPos.x, f.y - camPos.y, f.z - camPos.z,
-                            right, up, hw, hh, 0.0f, 255, gCol, bCol, a);
+                            right, up, hw, hh, cell * 4.0f, fr, fg, fb, a, 0.0f);
                 }
             }
 
@@ -481,13 +678,13 @@ public final class ShahedKillRenderer {
                 MeshDrawUtil.drawLabeled(Pipelines.SHAHED_FIRE, built, "egg shahed fire");
             }
         } finally {
-            fireAlloc.reset();
+            this.fireAlloc.reset();
         }
     }
 
     private static void emitBillboard(BufferBuilder buf, double cx, double cy, double cz,
                                       Vector3f right, Vector3f up, float hw, float hh,
-                                      float uOffset, int r, int g, int b, int a) {
+                                      float uOffset, int r, int g, int b, int a, float vSeed) {
         float x = (float) cx;
         float y = (float) cy;
         float z = (float) cz;
@@ -499,10 +696,11 @@ public final class ShahedKillRenderer {
         float uy = up.y * hh;
         float uz = up.z * hh;
 
-        buf.vertex(x - rx - ux, y - ry - uy, z - rz - uz).texture(uOffset - 1.0f, -1.0f).color(r, g, b, a);
-        buf.vertex(x + rx - ux, y + ry - uy, z + rz - uz).texture(uOffset + 1.0f, -1.0f).color(r, g, b, a);
-        buf.vertex(x + rx + ux, y + ry + uy, z + rz + uz).texture(uOffset + 1.0f, 1.0f).color(r, g, b, a);
-        buf.vertex(x - rx + ux, y - ry + uy, z - rz + uz).texture(uOffset - 1.0f, 1.0f).color(r, g, b, a);
+        float vBase = vSeed > 0.0f ? vSeed * 0.1f : 0.0f;
+        buf.vertex(x - rx - ux, y - ry - uy, z - rz - uz).texture(uOffset - 1.0f, -1.0f + vBase).color(r, g, b, a);
+        buf.vertex(x + rx - ux, y + ry - uy, z + rz - uz).texture(uOffset + 1.0f, -1.0f + vBase).color(r, g, b, a);
+        buf.vertex(x + rx + ux, y + ry + uy, z + rz + uz).texture(uOffset + 1.0f, 1.0f + vBase).color(r, g, b, a);
+        buf.vertex(x - rx + ux, y - ry + uy, z - rz + uz).texture(uOffset - 1.0f, 1.0f + vBase).color(r, g, b, a);
     }
 
     private void renderShahedModel(VertexConsumer buf, Vec3d pos, Vec3d forward, Vec3d camPos, float t, Vector3f lightDir) {
@@ -560,7 +758,7 @@ public final class ShahedKillRenderer {
     }
 
     private void updateAndRenderSoilClods(ClientWorld world, ShahedInstance inst, VertexConsumer buf, Vec3d camPos,
-                                          float dt, float t, Vector3f lightDir) {
+                                          float dt, Vector3f lightDir) {
         Iterator<SoilClod> it = inst.soilClods.iterator();
         while (it.hasNext()) {
             SoilClod c = it.next();
@@ -653,9 +851,13 @@ public final class ShahedKillRenderer {
             float ey = (float) (e.y - camPos.y);
             float ez = (float) (e.z - camPos.z);
 
-            int r = 255;
-            int g = Math.round(MathHelper.lerp(prog, 200.0f, 80.0f));
-            int b = Math.round(MathHelper.lerp(prog, 80.0f, 10.0f));
+            int baseR = (e.color >> 16) & 0xFF;
+            int baseG = (e.color >> 8) & 0xFF;
+            int baseB = e.color & 0xFF;
+            float heat = 1.0f - prog;
+            int r = Math.clamp(Math.round(MathHelper.lerp(heat * 0.55f, baseR, 255.0f)), 0, 255);
+            int g = Math.clamp(Math.round(MathHelper.lerp(heat * 0.55f, baseG * 0.75f, 240.0f)), 0, 255);
+            int b = Math.clamp(Math.round(MathHelper.lerp(heat * 0.55f, baseB * 0.75f, 180.0f)), 0, 255);
             emitSolidCube(buf, ex, ey, ez, s, r, g, b, a);
         }
     }
@@ -842,10 +1044,19 @@ public final class ShahedKillRenderer {
 
     public void clear() {
         instances.clear();
-        renderingInstance = null;
+        pendingPoses.clear();
     }
 
     private record PathResult(float walkYaw, float distance, Vec3d[] points) {}
+
+    private record PoseSnapshot(
+            float hipX, float hipY, float hipRoll,
+            float rThigh, float rKnee, float lThigh, float lKnee,
+            float chestYaw, float chestPitch, float chestRoll,
+            float rShoulderPitch, float rShoulderYaw, float rShoulderRoll, float rElbow,
+            float lShoulderPitch, float lShoulderYaw, float lShoulderRoll, float lElbow,
+            float headYaw, float headPitch, float headRoll
+    ) {}
 
     private static final class ShahedInstance {
         final ClientWorld world;
@@ -857,6 +1068,7 @@ public final class ShahedKillRenderer {
         final Vec3d impactPos;
         final Vec3d skyStart;
         final boolean sound;
+        final int fireColor;
 
         boolean buzzPlayed;
         boolean exploded;
@@ -869,7 +1081,7 @@ public final class ShahedKillRenderer {
         final List<EmberSpark> embers = new ArrayList<>();
 
         ShahedInstance(ClientWorld world, long startedNanos, EntityRenderState model, float walkYaw,
-                       Vec3d[] pathPoints, Vec3d walkEndPos, Vec3d impactPos, Vec3d skyStart, boolean sound) {
+                       Vec3d[] pathPoints, Vec3d walkEndPos, Vec3d impactPos, Vec3d skyStart, boolean sound, int fireColor) {
             this.world = world;
             this.startedNanos = startedNanos;
             this.model = model;
@@ -879,6 +1091,7 @@ public final class ShahedKillRenderer {
             this.impactPos = impactPos;
             this.skyStart = skyStart;
             this.sound = sound;
+            this.fireColor = fireColor;
         }
     }
 
@@ -918,12 +1131,12 @@ public final class ShahedKillRenderer {
         double vx, vy, vz;
         final float size;
         final float life;
-        final float seed;
+        final int seedIndex;
         final boolean isCoreBlast;
         float age;
 
         FlameWisp(double x, double y, double z, double vx, double vy, double vz,
-                  float size, float life, float seed, boolean isCoreBlast) {
+                  float size, float life, int seedIndex, boolean isCoreBlast) {
             this.x = x;
             this.y = y;
             this.z = z;
@@ -932,7 +1145,7 @@ public final class ShahedKillRenderer {
             this.vz = vz;
             this.size = size;
             this.life = life;
-            this.seed = seed;
+            this.seedIndex = seedIndex;
             this.isCoreBlast = isCoreBlast;
         }
     }
@@ -942,12 +1155,11 @@ public final class ShahedKillRenderer {
         double vx, vy, vz;
         final float baseSize;
         final float life;
-        final float emberGlow;
         final float seed;
         float age;
 
         SmokePuff(double x, double y, double z, double vx, double vy, double vz,
-                  float baseSize, float life, float emberGlow, float seed) {
+                  float baseSize, float life, float seed) {
             this.x = x;
             this.y = y;
             this.z = z;
@@ -956,7 +1168,6 @@ public final class ShahedKillRenderer {
             this.vz = vz;
             this.baseSize = baseSize;
             this.life = life;
-            this.emberGlow = emberGlow;
             this.seed = seed;
         }
     }
@@ -966,9 +1177,10 @@ public final class ShahedKillRenderer {
         double vx, vy, vz;
         final float size;
         final float life;
+        final int color;
         float age;
 
-        EmberSpark(double x, double y, double z, double vx, double vy, double vz, float size, float life) {
+        EmberSpark(double x, double y, double z, double vx, double vy, double vz, float size, float life, int color) {
             this.x = x;
             this.y = y;
             this.z = z;
@@ -977,6 +1189,7 @@ public final class ShahedKillRenderer {
             this.vz = vz;
             this.size = size;
             this.life = life;
+            this.color = color;
         }
     }
 }

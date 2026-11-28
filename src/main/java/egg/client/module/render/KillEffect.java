@@ -88,6 +88,7 @@ public class KillEffect extends Module {
     private final BooleanSetting sound = new BooleanSetting("Звуки", true, "Звуковые эффекты при убийстве");
     private final BooleanSetting syncColor = new BooleanSetting("Синхр. цвета", false, "Использовать цвет темы клиента для эффекта");
     private final ColorSetting color = new ColorSetting("Цвет", 0xFFFFD700, "Пользовательский цвет эффекта (по умолч. золото)");
+    private final ColorSetting shahedFireColor = new ColorSetting("Цвет огня", 0xFFFF6A14, "Цвет огня и искр при взрыве");
 
     private final SliderSetting butterflyAmount = new SliderSetting("Бабочки", 48, 15, 120, 1, "Количество вылетающих бабочек");
     private final SliderSetting butterflySize = new SliderSetting("Размер бабочек", 0.22, 0.08, 0.55, 0.01, "Размер крыльев бабочек");
@@ -140,8 +141,9 @@ public class KillEffect extends Module {
 
         syncColor.setVisible(() -> !mode.is(GROUND_FORM) && !mode.is(SHAHED) && !isMaterialEffect());
         color.setVisible(() -> !mode.is(GROUND_FORM) && !mode.is(SHAHED) && !isMaterialEffect() && !syncColor.isEnabled());
+        shahedFireColor.setVisible(() -> mode.is(SHAHED));
 
-        addSettings(mode, onlyTarget, onlyPlayers, sound, syncColor, color,
+        addSettings(mode, onlyTarget, onlyPlayers, sound, syncColor, color, shahedFireColor,
                 butterflyAmount, butterflySize, butterflySpeed, butterflyLifetime, butterflyTrails, butterflyRainbow,
                 amount, size, speed, lifetime, bounce, sparkle);
     }
@@ -352,7 +354,7 @@ public class KillEffect extends Module {
     }
 
     private void spawnShahed(Entity entity, Vec3d position, EntityRenderState model) {
-        if (shahed.spawn(mc, position, model, sound.isEnabled()) && entity != null) {
+        if (shahed.spawn(mc, position, model, sound.isEnabled(), shahedFireColor.get()) && entity != null) {
             hiddenOriginals.put(entity, System.nanoTime());
         }
     }

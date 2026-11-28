@@ -33,7 +33,7 @@ float fbm(vec2 p) {
 }
 
 void main() {
-    if (texCoord.x > 6.5) {
+    if (texCoord.x > 6.5 && texCoord.x < 10.5) {
         vec2 p = texCoord - vec2(8.0, 0.0);
         float angle = atan(p.y, p.x);
         float r = length(p);
@@ -46,28 +46,30 @@ void main() {
         return;
     }
 
-    if (texCoord.x > 2.5) {
+    if (texCoord.x > 2.5 && texCoord.x < 6.5) {
         vec2 p = texCoord - vec2(4.0, 0.0);
         float r = length(p);
-        float n = fbm(p * 2.6 + vec2(vertexColor.g * 5.0, -vertexColor.b * 3.0));
+        float n = fbm(p * 2.6 + vec2(texCoord.y * 0.3, r * 2.1));
         float d = r + (n - 0.5) * 0.48;
         float mask = 1.0 - smoothstep(0.32, 0.92, d);
         if (mask <= 0.004) discard;
-        vec3 soot = mix(vec3(0.06, 0.055, 0.05), vec3(0.16, 0.145, 0.135), n);
-        float emberGlow = vertexColor.r * clamp(1.0 - r * 1.4, 0.0, 1.0) * max(0.0, -p.y + 0.35);
-        vec3 col = mix(soot, vec3(0.95, 0.34, 0.06), clamp(emberGlow * 0.7, 0.0, 0.7));
+        vec3 soot = mix(vec3(0.055, 0.05, 0.046), vec3(0.14, 0.125, 0.115), n);
+        float emberGlow = clamp(1.0 - r * 1.4, 0.0, 1.0) * max(0.0, -p.y + 0.35);
+        vec3 col = mix(soot, vertexColor.rgb, clamp(emberGlow * 0.45, 0.0, 0.45));
         fragColor = vec4(col, mask * vertexColor.a);
         return;
     }
 
-    vec2 p = texCoord;
-    float timePhase = vertexColor.g * 8.0;
+    float cell = floor((texCoord.x + 2.0) / 4.0);
+    vec2 p = vec2(texCoord.x - cell * 4.0, texCoord.y);
+    float seed = fract(sin(cell * 12.9898) * 43758.5453);
+
     float yNorm = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
-    float taper = mix(0.72, 0.18, yNorm);
-    float sway = (fbm(vec2(p.y * 2.4 - timePhase, vertexColor.b * 9.0)) - 0.5) * 0.52 * yNorm;
+    float taper = mix(0.74, 0.18, yNorm);
+    float sway = (fbm(vec2(p.y * 2.5 - seed * 6.0, seed * 11.0)) - 0.5) * 0.52 * yNorm;
     vec2 warped = vec2((p.x - sway) / max(0.12, taper), (p.y + 0.16) * 0.92);
 
-    float turb = fbm(p * 3.2 - vec2(0.0, timePhase * 1.4));
+    float turb = fbm(p * 3.2 + vec2(seed * 7.3, -seed * 4.1));
     float dFlame = length(warped) + (turb - 0.5) * 0.44;
     float outer = 1.0 - smoothstep(0.36, 0.88, dFlame);
     if (outer <= 0.004) discard;
@@ -75,11 +77,11 @@ void main() {
     float mid = 1.0 - smoothstep(0.18, 0.56, dFlame);
     float core = 1.0 - smoothstep(0.04, 0.30, dFlame);
 
-    vec3 redEdge = vec3(0.62, 0.09, 0.015);
-    vec3 orangeBody = vec3(1.00, 0.42, 0.05);
-    vec3 hotCore = vec3(1.00, 0.92, 0.62);
+    vec3 baseCol = vertexColor.rgb;
+    vec3 darkEdge = baseCol * vec3(0.42, 0.28, 0.28);
+    vec3 hotCore = mix(baseCol, vec3(1.0, 0.96, 0.84), 0.72);
 
-    vec3 col = mix(redEdge, orangeBody, clamp(mid * 1.15, 0.0, 1.0));
+    vec3 col = mix(darkEdge, baseCol, clamp(mid * 1.15, 0.0, 1.0));
     col = mix(col, hotCore, clamp(core * 1.1, 0.0, 1.0));
     float alpha = outer * (1.0 - smoothstep(0.84, 1.0, length(p))) * vertexColor.a;
     fragColor = vec4(col, clamp(alpha, 0.0, 1.0));
