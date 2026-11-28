@@ -9,6 +9,8 @@ import egg.client.module.setting.ColorSetting;
 import egg.client.module.setting.ModeSetting;
 import egg.client.module.setting.SliderSetting;
 import egg.client.render.world.ItemFootprintRenderer;
+import egg.client.render.world.ItemExhibitRenderer;
+import egg.client.render.world.ItemGroundPose;
 import egg.client.ui.theme.Theme;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.OverlayTexture;
@@ -37,8 +39,9 @@ public class ItemESP extends Module {
 
     private static final String HOLOGRAM = "Голограмма";
     private static final String FOOTPRINT = "Отпечаток";
+    private static final String EXHIBIT = "Экспонат";
 
-    private final ModeSetting style = new ModeSetting("Вид", HOLOGRAM, "Тип подсветки лежащего предмета", HOLOGRAM, FOOTPRINT);
+    private final ModeSetting style = new ModeSetting("Вид", HOLOGRAM, "Тип подсветки лежащего предмета", HOLOGRAM, FOOTPRINT, EXHIBIT);
     private final ModeSetting colorMode = new ModeSetting("Режим цвета", "Тема", "Источник цвета голограммы", "Тема", "Кастомный");
     private final ColorSetting color = new ColorSetting("Цвет голограммы", 0xFF8B5CF6, "Пользовательский цвет подсветки предмета");
     private final BooleanSetting shell = new BooleanSetting("Оболочка", true, "Объемная внешняя оболочка, обтягивающая форму предмета");
@@ -62,6 +65,18 @@ public class ItemESP extends Module {
             ItemFootprintRenderer.render(state, matrices, queue,
                     colorMode.is("Тема") ? Theme.getAccent() : color.get(), glowIntensity.getValueFloat());
         }
+    }
+
+    public boolean isExhibit() {
+        return isEnabled() && style.is(EXHIBIT);
+    }
+
+    public void renderExhibit(ItemEntityRenderState state, MatrixStack matrices, OrderedRenderCommandQueue queue,
+                              CameraRenderState camera, Box bounds, ItemGroundPose pose) {
+        if (!isExhibit() || pose.settled() <= 0f || !ItemFootprintRenderer.isInRange(state) || isOccluded(state, camera)) return;
+        float fade = MathHelper.clamp((24f - (float) Math.sqrt(state.squaredDistanceToCamera)) / 7f, 0f, 1f);
+        ItemExhibitRenderer.render(matrices, queue, bounds, pose, state.age + state.uniqueOffset * 14f,
+                colorMode.is("Тема") ? Theme.getAccent() : color.get(), fade * glowIntensity.getValueFloat());
     }
 
     public boolean isOccluded(ItemEntityRenderState state, CameraRenderState camera) {

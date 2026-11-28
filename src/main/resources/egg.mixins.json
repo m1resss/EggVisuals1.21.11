@@ -18,6 +18,7 @@
     "ChatHudMixin",
     "AbstractSoundInstanceMixin",
     "ItemEntityRendererMixin",
+    "ItemEntityRenderStateMixin",
     "ClientPlayerInteractionManagerMixin",
     "MinecraftClientAccessor",
     "MinecraftClientInvoker",

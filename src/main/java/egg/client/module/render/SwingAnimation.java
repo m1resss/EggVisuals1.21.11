@@ -23,7 +23,14 @@ public class SwingAnimation extends Module {
             "Удар вниз",
             "Плавный",
             "Орбита",
-            "Отдача"
+            "Отдача",
+            "1.7",
+            "Сабля",
+            "Флик",
+            "Катана",
+            "Молот",
+            "Выпад",
+            "Волна"
     };
 
     private final ModeSetting mode = new ModeSetting("Режим", "Блок-хит", "Стиль анимации взмаха руки", MODES);
@@ -64,7 +71,7 @@ public class SwingAnimation extends Module {
 
     public void applySwing(MatrixStack matrices, float swingProgress, float equipProgress, Arm arm) {
         int armSign = (arm == Arm.RIGHT) ? 1 : -1;
-        int idx = MathHelper.clamp(getModeIndex(), 0, 8);
+        int idx = MathHelper.clamp(getModeIndex(), 0, MODES.length - 1);
         float p = MathHelper.clamp(swingProgress, 0.0f, 1.0f);
         float sSqrt = MathHelper.sin(MathHelper.sqrt(p) * (float) Math.PI);
         float sLin = MathHelper.sin(p * (float) Math.PI);
@@ -122,6 +129,45 @@ public class SwingAnimation extends Module {
             case 8 -> {
                 float shake = MathHelper.sin(p * (float) Math.PI * 3.0f) * sLin * (1.0f - p);
                 applyPivotTransform(matrices, armSign, 0.0f, -0.1f, 0.05f, -0.05f * sSqrt, 0.06f * sSqrt, -0.22f * sSqrt, -65.0f * sSqrt + 12.0f * shake, 10.0f * shake, 15.0f * sSqrt);
+            }
+            case 9 -> applyPivotTransform(matrices, armSign, 0.0f, -0.18f, 0.05f,
+                    -0.10f * sSqrt, -0.06f * sSqrt, -0.12f * sSqrt,
+                    -62.0f * sSqrt, 28.0f * sSqrt, 42.0f * sSqrt);
+            case 10 -> {
+                float strike = MathHelper.sin((float) Math.pow(p, 0.62) * (float) Math.PI);
+                float lift = MathHelper.sin(p * (float) Math.PI * 2.0f) * (1.0f - p);
+                applyPivotTransform(matrices, armSign, 0.05f, -0.15f, 0.08f,
+                        -0.22f * strike, 0.06f * lift - 0.14f * strike, -0.16f * strike,
+                        -72.0f * strike, 36.0f * strike, 52.0f * strike);
+            }
+            case 11 -> {
+                float snap = MathHelper.sin((float) Math.pow(p, 0.45) * (float) Math.PI);
+                float follow = p * (1.0f - p) * 4.0f;
+                applyPivotTransform(matrices, armSign, 0.0f, -0.22f, 0.04f,
+                        -0.07f * snap, 0.04f * follow, -0.20f * snap,
+                        -78.0f * snap, 14.0f * snap, 26.0f * snap);
+            }
+            case 12 -> applyPivotTransform(matrices, armSign, 0.04f, -0.12f, 0.10f,
+                    -0.18f * sSqrt, -0.08f * sSqrt, -0.18f * sSqrt,
+                    -48.0f * sSqrt, 48.0f * sSqrt, 68.0f * sLin);
+            case 13 -> {
+                float wind = MathHelper.sin(MathHelper.clamp(p / 0.30f, 0.0f, 1.0f) * (float) Math.PI) * (1.0f - p);
+                float chop = MathHelper.sin(MathHelper.clamp((p - 0.10f) / 0.90f, 0.0f, 1.0f) * (float) Math.PI);
+                applyPivotTransform(matrices, armSign, 0.0f, -0.20f, 0.05f,
+                        -0.06f * chop, 0.09f * wind - 0.14f * chop, -0.14f * chop,
+                        22.0f * wind - 96.0f * chop, 14.0f * chop, 12.0f * chop);
+            }
+            case 14 -> {
+                float thrust = MathHelper.sin((float) Math.pow(p, 0.55) * (float) Math.PI);
+                applyPivotTransform(matrices, armSign, 0.02f, -0.14f, 0.06f,
+                        -0.14f * thrust, 0.04f * thrust, -0.28f * thrust,
+                        -64.0f * thrust, 20.0f * thrust, 56.0f * thrust);
+            }
+            case 15 -> {
+                float flow = MathHelper.sin(p * (float) Math.PI * 2.0f) * sLin;
+                applyPivotTransform(matrices, armSign, 0.02f, -0.16f, 0.06f,
+                        -0.10f * sLin + 0.07f * flow, 0.05f * flow - 0.06f * sLin, -0.14f * sLin,
+                        -52.0f * sLin, 24.0f * sLin - 18.0f * flow, 34.0f * sLin + 22.0f * flow);
             }
             default -> {
                 applyBaseEquip(matrices, armSign, 0.0f);
