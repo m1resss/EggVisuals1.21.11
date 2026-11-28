@@ -42,7 +42,7 @@ public class BlockOverlay extends Module {
     private static final Identifier WHITE_TEXTURE = Identifier.of("egg", "textures/misc/white.png");
     private static final float VIEW_SHRINK = 0.9962f;
 
-    private final ModeSetting mode = new ModeSetting("Режим", "Неон", "Стиль подсветки блока", "Неон", "Только грани", "Заливка");
+    private final ModeSetting mode = new ModeSetting("Режим", "Неон", "Стиль подсветки блока", "Неон", "Только грани", "Заливка", "Уголки");
     private final ModeSetting colorMode = new ModeSetting("Режим цвета", "Кастом", "Цветовая схема", "Кастом", "Тема", "Градиент");
     private final ColorSetting color = new ColorSetting("Цвет", 0xFF00E5FF, "Основной цвет подсветки");
     private final ColorSetting color2 = new ColorSetting("Второй цвет", 0xFF3B82F6, "Второй цвет для градиента");
@@ -55,6 +55,7 @@ public class BlockOverlay extends Module {
     private double curMaxX, curMaxY, curMaxZ;
     private float curAlpha = 0.0f;
     private boolean hasBox = false;
+    private Direction lastHitSide = Direction.UP;
     private long lastTimeNanos = 0L;
 
     private final BufferAllocator allocQuads = createReusableAllocator(32768);
@@ -118,6 +119,7 @@ public class BlockOverlay extends Module {
 
         if (bhr != null) {
             BlockPos pos = bhr.getBlockPos();
+            lastHitSide = bhr.getSide();
             BlockState state = mc.world.getBlockState(pos);
             VoxelShape shape = state.getOutlineShape(mc.world, pos);
             Box targetBox = shape.getBoundingBox().offset(pos).expand(0.001);
@@ -168,6 +170,12 @@ public class BlockOverlay extends Module {
         if (z1 > z2) { float tmp = z1; z1 = z2; z2 = tmp; }
 
         String curMode = mode.get();
+        if (curMode.equals("Уголки")) {
+            BlockPos targetPos = bhr != null ? bhr.getBlockPos() : null;
+            renderCornersOverlay(matrices, targetPos, x1, y1, z1, x2, y2, z2, r, g, b, totalAlpha);
+            return;
+        }
+
         boolean doFill = curMode.equals("Неон") || curMode.equals("Заливка");
         boolean doNeon = curMode.equals("Неон") || curMode.equals("Только грани");
 
@@ -328,6 +336,164 @@ public class BlockOverlay extends Module {
         emitVertex(buf, x2, y2, z2, r, g, b, a2);
         emitVertex(buf, x3, y3, z3, r, g, b, a3);
         emitVertex(buf, x4, y4, z4, r, g, b, a4);
+    }
+
+    private void renderCornersOverlay(MatrixStack matrices, BlockPos pos, float x1, float y1, float z1,
+                                      float x2, float y2, float z2, int r, int g, int b, float alphaMult) {
+        RenderPipeline facePipeline = throughWalls.get() ? Pipelines.BLOCK_OVERLAY_FACE : Pipelines.BLOCK_OVERLAY_FACE_DEPTH;
+        try (BufferAllocator allocQuads = this.allocQuads) {
+            BufferBuilder bufQuads = new BufferBuilder(allocQuads, DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
+            MinecraftClient mc = MinecraftClient.getInstance();
+            boolean passWalls = throughWalls.get();
+            int faceA = MathHelper.clamp(Math.round(235.0f * alphaMult), 0, 255);
+
+            boolean showBottom = (y1 > -0.01f) && (passWalls || !isOccludedFace(mc, pos, Direction.DOWN));
+            boolean showTop = (y2 < 0.01f) && (passWalls || !isOccludedFace(mc, pos, Direction.UP));
+            boolean showNorth = (z1 > -0.01f) && (passWalls || !isOccludedFace(mc, pos, Direction.NORTH));
+            boolean showSouth = (z2 < 0.01f) && (passWalls || !isOccludedFace(mc, pos, Direction.SOUTH));
+            boolean showWest = (x1 > -0.01f) && (passWalls || !isOccludedFace(mc, pos, Direction.WEST));
+            boolean showEast = (x2 < 0.01f) && (passWalls || !isOccludedFace(mc, pos, Direction.EAST));
+
+            if (showBottom) emitShaderFace(bufQuads, x1, y1, z1, x2, y1, z2, Direction.DOWN, lastHitSide == Direction.DOWN, r, g, b, faceA);
+            if (showTop) emitShaderFace(bufQuads, x1, y2, z1, x2, y2, z2, Direction.UP, lastHitSide == Direction.UP, r, g, b, faceA);
+            if (showNorth) emitShaderFace(bufQuads, x1, y1, z1, x2, y2, z1, Direction.NORTH, lastHitSide == Direction.NORTH, r, g, b, faceA);
+            if (showSouth) emitShaderFace(bufQuads, x1, y1, z2, x2, y2, z2, Direction.SOUTH, lastHitSide == Direction.SOUTH, r, g, b, faceA);
+            if (showWest) emitShaderFace(bufQuads, x1, y1, z1, x1, y2, z2, Direction.WEST, lastHitSide == Direction.WEST, r, g, b, faceA);
+            if (showEast) emitShaderFace(bufQuads, x2, y1, z1, x2, y2, z2, Direction.EAST, lastHitSide == Direction.EAST, r, g, b, faceA);
+
+            BuiltBuffer builtQuads = bufQuads.endNullable();
+            if (builtQuads != null) {
+                MeshDrawUtil.drawLabeled(facePipeline, builtQuads, "egg block overlay corners face");
+            }
+        }
+
+        MatrixStack.Entry entry = matrices.peek();
+        RenderPipeline linePipeline = throughWalls.get() ? Pipelines.LIGHTNING : Pipelines.LIGHTNING_DEPTH;
+        float baseWidth = (float) lineWidth.get();
+        float bloomWidth = baseWidth * 3.8f;
+        float haloWidth = baseWidth * 1.95f;
+        float coreWidth = Math.max(1.25f, baseWidth * 0.90f);
+
+        int coreR = MathHelper.clamp((int) MathHelper.lerp(0.75f, r, 255.0f), 0, 255);
+        int coreG = MathHelper.clamp((int) MathHelper.lerp(0.75f, g, 255.0f), 0, 255);
+        int coreB = MathHelper.clamp((int) MathHelper.lerp(0.75f, b, 255.0f), 0, 255);
+
+        float pad = 0.0018f;
+        float bx1 = x1 - pad;
+        float by1 = y1 - pad;
+        float bz1 = z1 - pad;
+        float bx2 = x2 + pad;
+        float by2 = y2 + pad;
+        float bz2 = z2 + pad;
+
+        try (BufferAllocator allocBloom = this.allocBloom) {
+            BufferBuilder bufBloom = new BufferBuilder(allocBloom, DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH);
+            buildCornerBracketLines(bufBloom, entry, bx1, by1, bz1, bx2, by2, bz2, r, g, b, Math.round(135.0f * alphaMult), bloomWidth);
+            BuiltBuffer builtBloom = bufBloom.endNullable();
+            if (builtBloom != null) {
+                float blurSigma = MathHelper.clamp(2.6f * alphaMult, 1.2f, 4.8f);
+                float bloomA = MathHelper.clamp(0.85f * alphaMult, 0.1f, 1.0f);
+                ParticleBlurRenderer.INSTANCE.render(blurSigma, bloomA, () -> MeshDrawUtil.drawLabeled(linePipeline, builtBloom, "egg block overlay corners bloom"));
+            }
+        }
+
+        try (
+                BufferAllocator allocHalo = this.allocHalo;
+                BufferAllocator allocCore = this.allocCore
+        ) {
+            BufferBuilder bufHalo = new BufferBuilder(allocHalo, DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH);
+            BufferBuilder bufCore = new BufferBuilder(allocCore, DrawMode.LINES, VertexFormats.POSITION_COLOR_NORMAL_LINE_WIDTH);
+
+            buildCornerBracketLines(bufHalo, entry, bx1, by1, bz1, bx2, by2, bz2, r, g, b, Math.round(185.0f * alphaMult), haloWidth);
+            buildCornerBracketLines(bufCore, entry, bx1, by1, bz1, bx2, by2, bz2, coreR, coreG, coreB, Math.round(255.0f * alphaMult), coreWidth);
+
+            BuiltBuffer builtHalo = bufHalo.endNullable();
+            if (builtHalo != null) {
+                MeshDrawUtil.drawLabeled(linePipeline, builtHalo, "egg block overlay corners halo");
+            }
+            BuiltBuffer builtCore = bufCore.endNullable();
+            if (builtCore != null) {
+                MeshDrawUtil.drawLabeled(linePipeline, builtCore, "egg block overlay corners core");
+            }
+        }
+    }
+
+    private void emitShaderFace(BufferBuilder buf, float x1, float y1, float z1, float x2, float y2, float z2,
+                                Direction dir, boolean aimed, int r, int g, int b, int a) {
+        if (a <= 0) return;
+        float uOff = aimed ? 0.0f : 4.0f;
+        float u0 = uOff - 1.0f;
+        float u1 = uOff + 1.0f;
+        float v0 = -1.0f;
+        float v1 = 1.0f;
+        switch (dir) {
+            case DOWN -> {
+                emitUvVertex(buf, x1, y1, z1, u0, v0, r, g, b, a);
+                emitUvVertex(buf, x2, y1, z1, u1, v0, r, g, b, a);
+                emitUvVertex(buf, x2, y1, z2, u1, v1, r, g, b, a);
+                emitUvVertex(buf, x1, y1, z2, u0, v1, r, g, b, a);
+            }
+            case UP -> {
+                emitUvVertex(buf, x1, y2, z1, u0, v0, r, g, b, a);
+                emitUvVertex(buf, x1, y2, z2, u0, v1, r, g, b, a);
+                emitUvVertex(buf, x2, y2, z2, u1, v1, r, g, b, a);
+                emitUvVertex(buf, x2, y2, z1, u1, v0, r, g, b, a);
+            }
+            case NORTH -> {
+                emitUvVertex(buf, x2, y1, z1, u0, v0, r, g, b, a);
+                emitUvVertex(buf, x1, y1, z1, u1, v0, r, g, b, a);
+                emitUvVertex(buf, x1, y2, z1, u1, v1, r, g, b, a);
+                emitUvVertex(buf, x2, y2, z1, u0, v1, r, g, b, a);
+            }
+            case SOUTH -> {
+                emitUvVertex(buf, x1, y1, z2, u0, v0, r, g, b, a);
+                emitUvVertex(buf, x2, y1, z2, u1, v0, r, g, b, a);
+                emitUvVertex(buf, x2, y2, z2, u1, v1, r, g, b, a);
+                emitUvVertex(buf, x1, y2, z2, u0, v1, r, g, b, a);
+            }
+            case WEST -> {
+                emitUvVertex(buf, x1, y1, z1, u0, v0, r, g, b, a);
+                emitUvVertex(buf, x1, y1, z2, u1, v0, r, g, b, a);
+                emitUvVertex(buf, x1, y2, z2, u1, v1, r, g, b, a);
+                emitUvVertex(buf, x1, y2, z1, u0, v1, r, g, b, a);
+            }
+            case EAST -> {
+                emitUvVertex(buf, x2, y1, z2, u0, v0, r, g, b, a);
+                emitUvVertex(buf, x2, y1, z1, u1, v0, r, g, b, a);
+                emitUvVertex(buf, x2, y2, z1, u1, v1, r, g, b, a);
+                emitUvVertex(buf, x2, y2, z2, u0, v1, r, g, b, a);
+            }
+        }
+    }
+
+    private void emitUvVertex(BufferBuilder buf, float x, float y, float z, float u, float v, int r, int g, int b, int a) {
+        buf.vertex(x * VIEW_SHRINK, y * VIEW_SHRINK, z * VIEW_SHRINK).texture(u, v).color(r, g, b, a);
+    }
+
+    private void buildCornerBracketLines(BufferBuilder builder, MatrixStack.Entry entry,
+                                         float x1, float y1, float z1, float x2, float y2, float z2,
+                                         int r, int g, int b, int a, float width) {
+        if (a <= 0) return;
+        int col = (a << 24) | (r << 16) | (g << 8) | b;
+        float lx = (x2 - x1) * 0.28f;
+        float ly = (y2 - y1) * 0.28f;
+        float lz = (z2 - z1) * 0.28f;
+
+        for (int ix = 0; ix <= 1; ix++) {
+            float cx = ix == 0 ? x1 : x2;
+            float sx = ix == 0 ? lx : -lx;
+            for (int iy = 0; iy <= 1; iy++) {
+                float cy = iy == 0 ? y1 : y2;
+                float sy = iy == 0 ? ly : -ly;
+                for (int iz = 0; iz <= 1; iz++) {
+                    float cz = iz == 0 ? z1 : z2;
+                    float sz = iz == 0 ? lz : -lz;
+                    emitLine(builder, entry, cx, cy, cz, cx + sx, cy, cz, col, width);
+                    emitLine(builder, entry, cx, cy, cz, cx, cy + sy, cz, col, width);
+                    emitLine(builder, entry, cx, cy, cz, cx, cy, cz + sz, col, width);
+                }
+            }
+        }
     }
 
     private void emitVertex(BufferBuilder buf, float x, float y, float z, int r, int g, int b, int a) {
