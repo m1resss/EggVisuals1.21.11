@@ -58,7 +58,7 @@ float fbm3(vec3 p) {
     return v;
 }
 
-vec3 crystalVoronoi(vec3 p) {
+vec2 crystalVoronoi(vec3 p) {
     vec3 grid = floor(p);
     vec3 local = fract(p);
     float nearest = 10.0;
@@ -82,7 +82,15 @@ vec3 crystalVoronoi(vec3 p) {
             }
         }
     }
-    return vec3(second - nearest, hash3(owner + 51.3), sqrt(nearest));
+    return vec2(second - nearest, hash3(owner + 51.3));
+}
+
+float depthEdgeAt(ivec2 pixel, float centerDepth, int r) {
+    float a = abs(texelFetch(Sampler1, pixel + ivec2(r, 0), 0).r - centerDepth);
+    float b = abs(texelFetch(Sampler1, pixel - ivec2(r, 0), 0).r - centerDepth);
+    float c = abs(texelFetch(Sampler1, pixel + ivec2(0, r), 0).r - centerDepth);
+    float d = abs(texelFetch(Sampler1, pixel - ivec2(0, r), 0).r - centerDepth);
+    return smoothstep(0.0010, 0.011, max(max(a, b), max(c, d)));
 }
 
 void main() {
@@ -114,14 +122,16 @@ void main() {
         N = -N;
     }
 
-    float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 1.65);
+    float fresnel = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.15);
 
-    float dL = texelFetch(Sampler1, pixel - ivec2(1, 0), 0).r;
-    float dR = texelFetch(Sampler1, pixel + ivec2(1, 0), 0).r;
-    float dU = texelFetch(Sampler1, pixel + ivec2(0, 1), 0).r;
-    float dD = texelFetch(Sampler1, pixel - ivec2(0, 1), 0).r;
-    float depthStep = abs(dL - depth) + abs(dR - depth) + abs(dU - depth) + abs(dD - depth);
-    float silhouetteEdge = smoothstep(0.0010, 0.011, depthStep);
+    float resScale = clamp(texSize.y / 1080.0, 0.65, 2.0);
+    int r1 = max(1, int(round(1.5 * resScale)));
+    int r2 = max(2, int(round(3.2 * resScale)));
+    int r3 = max(3, int(round(5.5 * resScale)));
+    float e1 = depthEdgeAt(pixel, depth, r1);
+    float e2 = depthEdgeAt(pixel, depth, r2);
+    float e3 = depthEdgeAt(pixel, depth, r3);
+    float silhouette = clamp(e1 * 0.52 + e2 * 0.34 + e3 * 0.20, 0.0, 1.0);
 
     vec3 baseCol = texelFetch(Sampler0, pixel, 0).rgb;
     float baseLuma = dot(baseCol, vec3(0.299, 0.587, 0.114));
@@ -129,68 +139,67 @@ void main() {
     vec3 cR = texelFetch(Sampler0, pixel + ivec2(1, 0), 0).rgb;
     vec3 cU = texelFetch(Sampler0, pixel + ivec2(0, 1), 0).rgb;
     vec3 cD = texelFetch(Sampler0, pixel - ivec2(0, 1), 0).rgb;
-    float texEdge = smoothstep(0.04, 0.28, length(cL - cR) + length(cU - cD));
+    float texEdge = smoothstep(0.08, 0.36, length(cL - cR) + length(cU - cD));
 
-    vec3 sp = viewPos * 22.0;
+    vec3 sp = viewPos * 26.0;
     vec3 warp = (vec3(
-        noise3(sp * 0.65),
-        noise3(sp * 0.65 + 11.7),
-        noise3(sp * 0.65 + 23.4)
-    ) - 0.5) * 0.95;
+        noise3(sp * 0.70),
+        noise3(sp * 0.70 + 11.7),
+        noise3(sp * 0.70 + 23.4)
+    ) - 0.5) * 0.90;
 
-    vec3 vor = crystalVoronoi(sp + warp * 0.45);
-    float fbm = fbm3(sp * 1.15 + warp * 0.65);
-    float dendrite = 1.0 - abs(noise3(sp * 3.1 + warp * 0.85) * 2.0 - 1.0);
-    dendrite = pow(clamp(dendrite, 0.0, 1.0), 2.1);
+    vec2 vor = crystalVoronoi(sp + warp * 0.45);
+    float fbm = fbm3(sp * 1.25 + warp * 0.65);
+    float dendrite = 1.0 - abs(noise3(sp * 3.4 + warp * 0.85) * 2.0 - 1.0);
+    dendrite = pow(clamp(dendrite, 0.0, 1.0), 2.3);
+    float crystalSeam = 1.0 - smoothstep(0.012, 0.12, vor.x);
 
-    float crystalSeam = 1.0 - smoothstep(0.015, 0.15, vor.x);
+    float rimZone = clamp(silhouette * 0.82 + fresnel * 0.52 + texEdge * 0.28, 0.0, 1.0);
+    float organic = fbm * 0.56 + dendrite * 0.30 + crystalSeam * 0.14;
+    float frostScore = rimZone * (0.62 + 0.58 * organic) + max(0.0, organic - 0.66) * 0.28;
+
     float frostP = clamp(FrostState.x, 0.0, 1.0);
-    float edgePriority = clamp(fresnel * 0.56 + silhouetteEdge * 0.72 + texEdge * 0.36, 0.0, 1.0);
-    float growthField = fbm * 0.56 + dendrite * 0.24 + crystalSeam * 0.18 + edgePriority * 0.48;
-    float threshold = mix(1.18, -0.18, smoothstep(0.0, 1.0, frostP));
-    float cover = smoothstep(threshold - 0.14, threshold + 0.12, growthField);
-    float rimeRim = smoothstep(threshold - 0.19, threshold - 0.02, growthField)
-                  * (1.0 - smoothstep(threshold + 0.02, threshold + 0.17, growthField));
+    float threshold = mix(1.06, 0.28, smoothstep(0.0, 1.0, frostP));
+    float cover = smoothstep(threshold - 0.12, threshold + 0.16, frostScore);
+    float rimeRim = smoothstep(threshold - 0.15, threshold, frostScore)
+                  * (1.0 - smoothstep(threshold + 0.02, threshold + 0.16, frostScore));
 
     if (cover <= 0.004 && rimeRim <= 0.004) {
         discard;
     }
 
     vec3 facetJitter = hash33(vec3(vor.y * 91.0, vor.y * 47.0, vor.y * 133.0)) - 0.5;
-    vec3 facetN = normalize(N + facetJitter * 0.44);
+    vec3 facetN = normalize(N + facetJitter * 0.40);
     vec3 L = normalize(LightState.xyz);
     vec3 H = normalize(L + V);
-    float wrapDiff = clamp(dot(facetN, L) * 0.52 + 0.48, 0.18, 1.0);
-    float iceSpec = pow(max(dot(facetN, H), 0.0), 30.0) * 0.58;
+    float wrapDiff = clamp(dot(facetN, L) * 0.48 + 0.52, 0.24, 1.0);
+    float iceSpec = pow(max(dot(facetN, H), 0.0), 32.0) * 0.38;
 
-    vec3 gPos = viewPos * 74.0 + warp * 0.30;
+    vec3 gPos = viewPos * 82.0 + warp * 0.25;
     vec3 gCell = floor(gPos);
     vec3 gLocal = fract(gPos);
     vec3 gJitter = hash33(gCell);
     float gDist = length(gLocal - (0.20 + 0.60 * gJitter));
-    vec3 microN = normalize(N + (gJitter - 0.5) * 1.40);
+    vec3 microN = normalize(N + (gJitter - 0.5) * 1.35);
     float microAlign = pow(max(dot(microN, H), 0.0), 18.0);
-    float shimmer = 0.55 + 0.45 * sin(FrostState.z * 2.2 + gJitter.x * 31.4);
-    float sparkle = step(0.60, hash3(gCell + 73.1))
-                  * (1.0 - smoothstep(0.08, 0.34, gDist))
-                  * microAlign * shimmer * cover;
+    float shimmer = 0.55 + 0.45 * sin(FrostState.z * 2.1 + gJitter.x * 31.4);
+    float sparkle = step(0.68, hash3(gCell + 73.1))
+                  * (1.0 - smoothstep(0.07, 0.30, gDist))
+                  * microAlign * shimmer * cover * (0.25 + 0.75 * rimZone);
 
-    float ambient = clamp(max(LightState.w * 0.78, baseLuma * 1.15), 0.30, 1.08);
-    vec3 coolItem = mix(baseCol, vec3(baseLuma) * vec3(0.74, 0.89, 1.05), 0.56);
-    vec3 glacialTint = vec3(0.60, 0.82, 0.98) * ambient * (0.68 + 0.32 * wrapDiff);
-    vec3 iceBody = mix(coolItem, glacialTint, 0.38 + 0.28 * crystalSeam);
-
-    float crust = clamp(dendrite * 0.56 + rimeRim * 0.64 + silhouetteEdge * 0.48 + fresnel * 0.40, 0.0, 1.0);
-    vec3 rimeColor = vec3(0.90, 0.96, 1.00) * ambient * (0.76 + 0.24 * wrapDiff);
-    iceBody = mix(iceBody, rimeColor, crust);
-    iceBody += vec3(0.80, 0.93, 1.00) * iceSpec * ambient * (0.35 + 0.65 * cover);
-    iceBody += vec3(0.95, 0.99, 1.00) * sparkle * 1.15 * ambient;
-    iceBody += vec3(1.00, 0.58, 0.24) * FrostState.y * rimeRim * 0.30;
+    float ambient = clamp(max(LightState.w * 0.78, baseLuma * 1.15), 0.32, 1.05);
+    vec3 coldPatina = mix(baseCol, vec3(baseLuma) * vec3(0.80, 0.91, 1.04), 0.38);
+    vec3 rimeTint = mix(coldPatina, vec3(0.84, 0.93, 1.00) * ambient * (0.76 + 0.24 * wrapDiff),
+                        clamp(dendrite * 0.55 + crystalSeam * 0.25 + silhouette * 0.35, 0.0, 0.85));
+    rimeTint += vec3(0.82, 0.94, 1.00) * iceSpec * ambient * rimZone;
+    rimeTint += vec3(0.95, 0.99, 1.00) * sparkle * 0.75 * ambient;
+    rimeTint += vec3(1.00, 0.58, 0.24) * FrostState.y * rimeRim * rimZone * 0.24;
 
     float blendAlpha = clamp(
-        cover * (0.42 + 0.48 * frostP) + rimeRim * 0.34 + silhouetteEdge * cover * 0.24,
+        cover * (0.04 + 0.24 * rimZone + 0.12 * dendrite * rimZone) * (0.45 + 0.55 * frostP)
+            + rimeRim * (0.02 + 0.09 * rimZone) * frostP,
         0.0,
-        0.92
+        0.42
     );
-    fragColor = vec4(mix(baseCol, iceBody, blendAlpha), blendAlpha);
+    fragColor = vec4(rimeTint, blendAlpha);
 }
