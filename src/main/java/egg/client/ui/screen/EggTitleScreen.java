@@ -141,8 +141,9 @@ public class EggTitleScreen extends Screen {
 
     private static final int THEME_GRADIENT_ASCII = 0;
     private static final int THEME_SIDE_RAYS = 1;
-    private static final String[] THEME_NAMES = {"Gradient ASCII", "Side Rays"};
-    private static final int[] THEME_DOT_COLORS = {0xFF38BDF8, 0xFFFFC46B};
+    private static final int THEME_LIGHT_RAYS = 2;
+    private static final String[] THEME_NAMES = {"Gradient ASCII", "Side Rays", "Light Rays"};
+    private static final int[] THEME_DOT_COLORS = {0xFF38BDF8, 0xFFFFC46B, 0xFFDCEBFF};
     private static final float THEME_BTN_W = 64.0f;
     private static final float THEME_DROP_W = 114.0f;
     private static final float THEME_ROW_H = 20.0f;
@@ -150,10 +151,11 @@ public class EggTitleScreen extends Screen {
 
     private final float[] mainHover = new float[5];
     private final float[] circleHover = new float[4];
-    private final float[] themeItemHover = new float[2];
+    private final float[] themeItemHover = new float[3];
 
     private final MenuGradientAscii bgBatch = new MenuGradientAscii();
     private final MenuSideRays sideRaysBatch = new MenuSideRays();
+    private final MenuLightRays lightRaysBatch = new MenuLightRays();
     private final AsciiEggBatch eggBatch = new AsciiEggBatch();
     private final MenuMusicPlayer musicPlayer = new MenuMusicPlayer();
 
@@ -215,6 +217,7 @@ public class EggTitleScreen extends Screen {
         super.init();
         bgBatch.resetIntro();
         sideRaysBatch.resetIntro();
+        lightRaysBatch.resetIntro();
         EggUpdateChecker.checkAsync();
         if (client != null) {
             EggStartupAnimation.ensureAtlas(client);
@@ -245,6 +248,7 @@ public class EggTitleScreen extends Screen {
         super.removed();
         bgBatch.close();
         sideRaysBatch.close();
+        lightRaysBatch.close();
         eggBatch.close();
         musicPlayer.close(client);
     }
@@ -352,6 +356,8 @@ public class EggTitleScreen extends Screen {
         try {
             if (selectedTheme == THEME_SIDE_RAYS) {
                 sideRaysBatch.queue(client, sw, sh, fbW, fbH, mouseX, mouseY, dt, revealAlpha);
+            } else if (selectedTheme == THEME_LIGHT_RAYS) {
+                lightRaysBatch.queue(client, sw, sh, fbW, fbH, mouseX, mouseY, dt, revealAlpha);
             } else {
                 bgBatch.queue(
                         client, sw, sh, fbW, fbH, mouseX, mouseY, dt, revealAlpha,
@@ -391,7 +397,8 @@ public class EggTitleScreen extends Screen {
             float drawnTitleW = titleFont.a("Egg Visuals", titleFontSize);
             float titleX = curTitleCenterX - drawnTitleW * 0.5f;
             float titleTextY = titleFont.a(titleFontSize, curTitleTopY + curTitleH * 0.52f);
-            int titleEndColor = selectedTheme == THEME_SIDE_RAYS ? 0xFFFFC46B : 0xFFA5D8FF;
+            int titleEndColor = selectedTheme == THEME_SIDE_RAYS ? 0xFFFFC46B
+                    : (selectedTheme == THEME_LIGHT_RAYS ? 0xFFCFE4FF : 0xFFA5D8FF);
             var titleAtlas = egg.client.render.msdf.Font.getRenderer().getFont(titleFont.getName());
             if (titleAtlas != null) {
                 var pipeline = egg.client.render.msdf.Font.getRenderer().getPipeline();
@@ -644,6 +651,7 @@ public class EggTitleScreen extends Screen {
             if (Files.isRegularFile(path)) {
                 String val = Files.readString(path, StandardCharsets.UTF_8).trim();
                 if ("siderays".equalsIgnoreCase(val)) return THEME_SIDE_RAYS;
+                if ("lightrays".equalsIgnoreCase(val)) return THEME_LIGHT_RAYS;
             }
         } catch (Exception ignored) {
         }
@@ -653,7 +661,12 @@ public class EggTitleScreen extends Screen {
     private static void saveSelectedTheme(int theme) {
         try {
             Path path = FabricLoader.getInstance().getGameDir().resolve("egg_menu_theme.txt");
-            Files.writeString(path, theme == THEME_SIDE_RAYS ? "siderays" : "ascii", StandardCharsets.UTF_8);
+            String name = switch (theme) {
+                case THEME_SIDE_RAYS -> "siderays";
+                case THEME_LIGHT_RAYS -> "lightrays";
+                default -> "ascii";
+            };
+            Files.writeString(path, name, StandardCharsets.UTF_8);
         } catch (Exception ignored) {
         }
     }
@@ -1077,8 +1090,12 @@ public class EggTitleScreen extends Screen {
 
     @Override
     public boolean mouseClicked(Click click, boolean bl) {
-        if (click.button() == 0 && client != null && client.getOverlay() == null && selectedTheme == THEME_GRADIENT_ASCII) {
-            bgBatch.onClick(click.x(), click.y(), width, height);
+        if (click.button() == 0 && client != null && client.getOverlay() == null) {
+            if (selectedTheme == THEME_GRADIENT_ASCII) {
+                bgBatch.onClick(click.x(), click.y(), width, height);
+            } else if (selectedTheme == THEME_LIGHT_RAYS) {
+                lightRaysBatch.onClick();
+            }
         }
         if (click.button() != 0 || client == null) return super.mouseClicked(click, bl);
         if (client.getOverlay() != null) return false;
@@ -1204,6 +1221,8 @@ public class EggTitleScreen extends Screen {
                     saveSelectedTheme(idx);
                     if (idx == THEME_SIDE_RAYS) {
                         sideRaysBatch.resetIntro();
+                    } else if (idx == THEME_LIGHT_RAYS) {
+                        lightRaysBatch.resetIntro();
                     } else {
                         bgBatch.resetIntro();
                     }
