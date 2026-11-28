@@ -115,6 +115,8 @@ public class ModuleManager {
 
         register(new ItemScroller());
         register(new ContainerSearch());
+        register(new VillagerRestock());
+        register(new ImportantItems());
 
         register(new SoundReducer());
 

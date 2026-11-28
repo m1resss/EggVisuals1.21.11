@@ -21,6 +21,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.render.RenderTickCounter;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -43,6 +44,7 @@ public class Cooldowns extends Module {
     private final SliderSetting scale = new SliderSetting("Размер", 1.0, 0.5, 1.5, 0.05, "Масштаб худа");
     private final BooleanSetting hudThemeGradient = new BooleanSetting("Градиент HUD", true, "Мягкий градиент по бокам капсулы");
     private final SliderSetting hudGradientStrength = new SliderSetting("Сила градиента", 60.0, 5.0, 100.0, 5.0, "Интенсивность градиента");
+    private final BooleanSetting hotbarTimer = new BooleanSetting("Таймер в хотбаре", false, "Показывает оставшийся кулдаун поверх предметов в хотбаре");
 
     private boolean dragging = false;
     private float dragOffsetX = 0.0f;
@@ -90,8 +92,32 @@ public class Cooldowns extends Module {
     public Cooldowns() {
         super("Cooldowns", "Показывает оставшееся время перезарядки предметов", Category.ESP);
         instance = this;
-        addSettings(bgColor, opacity, scale, hudThemeGradient, hudGradientStrength);
+        addSettings(bgColor, opacity, scale, hudThemeGradient, hudGradientStrength, hotbarTimer);
         setEnabled(true);
+    }
+
+    public void drawHotbarTimer(DrawContext context, int x, int y, PlayerEntity player, ItemStack stack) {
+        if (!isEnabled() || !hotbarTimer.get() || stack.isEmpty()) return;
+        var manager = player.getItemCooldownManager();
+        var accessor = (ItemCooldownManagerAccessor) manager;
+        if (!(accessor.getEntries().get(manager.getGroup(stack)) instanceof ItemCooldownEntryAccessor entry)) return;
+        int ticksLeft = entry.getEndTick() - accessor.getTick();
+        if (ticksLeft <= 0) return;
+
+        int seconds = (int) Math.ceil(ticksLeft / 20.0);
+        String label = seconds < 60 ? Integer.toString(seconds)
+                : seconds / 60 + ":" + (seconds % 60 < 10 ? "0" : "") + seconds % 60;
+        var font = MinecraftClient.getInstance().textRenderer;
+        int textWidth = font.getWidth(label);
+        float scale = Math.min(0.8f, 17f / (textWidth + 4));
+        var matrices = context.getMatrices();
+        context.createNewRootLayer();
+        matrices.pushMatrix();
+        matrices.translate(x + 8f - (textWidth + 4) * scale / 2f, y - 1f);
+        matrices.scale(scale, scale);
+        context.fill(0, 0, textWidth + 4, 10, 0xDF171921);
+        context.drawText(font, label, 2, 1, 0xFFF4F4FC, false);
+        matrices.popMatrix();
     }
 
     private boolean isBlacklisted(Identifier id, Item item) {

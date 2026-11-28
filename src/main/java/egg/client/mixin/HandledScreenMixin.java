@@ -3,7 +3,9 @@ package egg.client.mixin;
 import egg.client.module.ModuleManager;
 import egg.client.module.misc.ServerAssistant;
 import egg.client.module.player.ContainerSearch;
+import egg.client.module.player.ImportantItems;
 import egg.client.module.player.ItemScroller;
+import egg.client.module.player.VillagerRestock;
 import egg.client.module.render.ShulkerPreview;
 import egg.client.ui.widget.ContainerSearchBar;
 import net.minecraft.client.gui.DrawContext;
@@ -11,6 +13,7 @@ import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
+import net.minecraft.client.gui.screen.ingame.MerchantScreen;
 import net.minecraft.client.gui.screen.ingame.ShulkerBoxScreen;
 import net.minecraft.client.input.KeyInput;
 import net.minecraft.screen.slot.Slot;
@@ -74,6 +77,8 @@ public abstract class HandledScreenMixin extends Screen {
 
     @Inject(method = "drawSlot", at = @At("HEAD"))
     private void egg$highlightSearchResult(DrawContext context, Slot slot, int mouseX, int mouseY, CallbackInfo ci) {
+        var importantItems = ModuleManager.getInstance().getModule(ImportantItems.class);
+        if (importantItems != null) importantItems.drawSlot(context, slot);
         if (egg$search != null) egg$search.drawSlot(context, slot);
     }
 
@@ -117,6 +122,10 @@ public abstract class HandledScreenMixin extends Screen {
 
     @Inject(method = "render", at = @At("TAIL"))
     private void egg$renderAuctionOverlay(DrawContext context, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+        if ((Screen) this instanceof MerchantScreen merchant) {
+            var restock = ModuleManager.getInstance().getModule(VillagerRestock.class);
+            if (restock != null) restock.drawTimer(context, merchant);
+        }
         ServerAssistant sa = ServerAssistant.getInstance();
         if (sa != null) {
             sa.renderAuctionOverlay(context, (HandledScreen<?>)(Object) this, mouseX, mouseY);
