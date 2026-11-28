@@ -59,6 +59,7 @@ public class EggTitleScreen extends Screen {
     private static final String SUPPORT_URL = "https://www.donationalerts.com/r/imireessa";
     private static final String TELEGRAM_URL = DiscordRPC.TELEGRAM_URL;
 
+    private static final Identifier ICON_EGG = Identifier.of("egg", "textures/egg_logo.png");
     private static final Identifier ICON_SINGLEPLAYER = Identifier.of("egg", "textures/icons/menu_singleplayer.png");
     private static final Identifier ICON_MULTIPLAYER = Identifier.of("egg", "textures/icons/menu_multiplayer.png");
     private static final Identifier ICON_ACCOUNTS = Identifier.of("egg", "textures/icons/menu_accounts.png");
@@ -295,7 +296,7 @@ public class EggTitleScreen extends Screen {
         float eggHomeX = sw * eggCenterNormX;
         float musicMotion = musicPlayer.update(dt, !underOverlay);
         float titleHeight = layout.titleW * TITLE_MASK.rows / TITLE_MASK.cols * (8f / 6f);
-        float dockedEggWidth = 24f;
+        float dockedEggWidth = 28f;
         float dockedEggGap = 10f;
         float mediaTitleLeft = layout.colX + dockedEggWidth + dockedEggGap;
         float mediaTitleWidth = layout.colX + layout.colW - mediaTitleLeft;
@@ -305,19 +306,27 @@ public class EggTitleScreen extends Screen {
         float gridWidth = EggStartupAnimation.COLUMNS * EggStartupAnimation.CELL_WIDTH;
         float gridHeight = EggStartupAnimation.ROWS * EggStartupAnimation.CELL_HEIGHT;
         float homeScale = Math.min(sh * 0.78f / gridHeight, sw * 0.44f / gridWidth);
+        float eggX = MathHelper.lerp(musicMotion, eggHomeX, layout.colX + dockedEggWidth * 0.5f);
+        float eggY = MathHelper.lerp(musicMotion, sh * 0.49f, headerCenterY);
+        float logoBlend = smooth((musicMotion - 0.58f) / 0.36f);
         double timeSec = (now - START_NANOS) / 1_000_000_000.0;
 
         boolean prevBatch = DrawBatcher.isEnabled();
         DrawBatcher.setEnabledSilent(true);
         try {
             bgBatch.queue(fbW, fbH, eggCenterNormX, revealAlpha);
-            eggBatch.queue(client, sw, sh,
-                    MathHelper.lerp(musicMotion, eggHomeX, layout.colX + dockedEggWidth * 0.5f),
-                    MathHelper.lerp(musicMotion, sh * 0.49f, headerCenterY),
+            eggBatch.queue(client, sw, sh, eggX, eggY,
                     MathHelper.lerp(musicMotion, homeScale, dockedEggWidth / gridWidth),
                     MathHelper.lerp(musicMotion, layout.colX + layout.colW * 0.5f, mediaTitleCenterX),
                     MathHelper.lerp(musicMotion, layout.titleY, headerCenterY - mediaTitleHeight * 0.5f),
-                    MathHelper.lerp(musicMotion, layout.titleW, mediaTitleWidth), timeSec, tiltX, tiltY, revealAlpha);
+                    MathHelper.lerp(musicMotion, layout.titleW, mediaTitleWidth),
+                    timeSec, tiltX, tiltY, revealAlpha, revealAlpha * (1f - logoBlend));
+            if (logoBlend > 0.002f) {
+                float logoSize = MathHelper.lerp(logoBlend, dockedEggWidth * 1.2f, dockedEggWidth);
+                Draw2DProcessor.INSTANCE.a(null, ICON_EGG,
+                        eggX - logoSize * 0.5f, eggY - logoSize * 0.5f, logoSize, logoSize, 0f,
+                        ColorUtil.withAlphaFloat(0xFFFFFFFF, revealAlpha * logoBlend));
+            }
 
             boolean allowMenuHover = !underOverlay && !exitDialogOpen && exitDialogAnim < 0.05f
                     && !accountsOpen && accountsAnim < 0.05f && mouseX >= 0 && mouseY >= 0;
@@ -1765,10 +1774,11 @@ public class EggTitleScreen extends Screen {
         private float tiltX;
         private float tiltY;
         private float alpha;
+        private float eggAlpha;
 
         void queue(MinecraftClient client, float sw, float sh, float centerX, float centerY, float eggScale,
                    float titleCenterX, float titleTopY, float titleWidth,
-                   double seconds, float tiltX, float tiltY, float alpha) {
+                   double seconds, float tiltX, float tiltY, float alpha, float eggAlpha) {
             EggStartupAnimation.ensureAtlas(client);
             this.sw = sw;
             this.sh = sh;
@@ -1782,6 +1792,7 @@ public class EggTitleScreen extends Screen {
             this.tiltX = tiltX;
             this.tiltY = tiltY;
             this.alpha = alpha;
+            this.eggAlpha = eggAlpha;
             this.hasData = alpha > 0.002f && sw > 0 && sh > 0;
             if (this.hasData) {
                 DrawBatcher.register(this);
@@ -1798,46 +1809,6 @@ public class EggTitleScreen extends Screen {
             indexCount = 0;
             if (!hasData) return;
 
-            Arrays.fill(depth, Double.NEGATIVE_INFINITY);
-            double yaw = seconds * 0.68 + tiltX * 0.34;
-            double lean = -0.37 + tiltX * 0.16 + Math.sin(seconds * 1.05) * 0.04;
-            double pitch = -tiltY * 0.22 + Math.sin(seconds * 0.85) * 0.10;
-            double cosYaw = Math.cos(yaw);
-            double sinYaw = Math.sin(yaw);
-            double cosLean = Math.cos(lean);
-            double sinLean = Math.sin(lean);
-            double cosPitch = Math.cos(pitch);
-            double sinPitch = Math.sin(pitch);
-
-            for (EggStartupAnimation.ShellPoint p : EggStartupAnimation.SHELL) {
-                double spinX = p.x() * cosYaw + p.z() * sinYaw;
-                double spinZ = p.z() * cosYaw - p.x() * sinYaw;
-                double tiltPosY = p.y() * cosPitch - spinZ * sinPitch;
-                double z = spinZ * cosPitch + p.y() * sinPitch;
-                double perspective = 1.0 / (1.0 - z * 0.17);
-                int col = (int) Math.round((EggStartupAnimation.COLUMNS - 1) * 0.5
-                        + (spinX * cosLean - tiltPosY * sinLean) * perspective / EggStartupAnimation.CELL_DEPTH_X);
-                int row = (int) Math.round((EggStartupAnimation.ROWS - 1) * 0.5
-                        - (tiltPosY * cosLean + spinX * sinLean) * perspective / EggStartupAnimation.CELL_DEPTH_Y);
-                if (col < 0 || col >= EggStartupAnimation.COLUMNS || row < 0 || row >= EggStartupAnimation.ROWS) continue;
-                int cell = row * EggStartupAnimation.COLUMNS + col;
-                if (z <= depth[cell]) continue;
-                depth[cell] = z;
-
-                double normalX = p.nx() * cosYaw + p.nz() * sinYaw;
-                double normalZ = p.nz() * cosYaw - p.nx() * sinYaw;
-                double normalY = p.ny() * cosPitch - normalZ * sinPitch;
-                double nz = normalZ * cosPitch + p.ny() * sinPitch;
-                double nx = normalX * cosLean - normalY * sinLean;
-                double ny = normalY * cosLean + normalX * sinLean;
-                double diffuse = Math.max(0.0, -nx * 0.48 + ny * 0.58 + nz * 0.65);
-                double gloss = Math.pow(Math.max(0.0, -nx * 0.30 + ny * 0.39 + nz * 0.87), 13);
-                double rim = Math.pow(1.0 - Math.max(0.0, nz), 3) * Math.max(0.0, (ny - nx * 0.5) * 0.55 + 0.18);
-                double bounce = Math.max(0.0, nx * 0.62 - ny * 0.38 + nz * 0.18);
-                light[cell] = (float) Math.min(1.0, 0.12 + diffuse * 0.57 + gloss * 0.34 + rim * 0.42 + bounce * 0.23 + p.grain() * 0.10);
-            }
-
-            float scale = eggScale;
             float atlasW = EggStartupAnimation.GLYPH_BITS.length * EggStartupAnimation.CELL_WIDTH;
             float atlasH = 6.0f;
 
@@ -1845,21 +1816,9 @@ public class EggTitleScreen extends Screen {
             if (allocator == null) allocator = new BufferAllocator(maxQuads * 4 * VertexFormats.POSITION_TEXTURE_COLOR.getVertexSize());
             try {
                 BufferBuilder mesh = new BufferBuilder(allocator, VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
-                for (int row = 0; row < EggStartupAnimation.ROWS; row++) {
-                    for (int col = 0; col < EggStartupAnimation.COLUMNS; col++) {
-                        int cell = row * EggStartupAnimation.COLUMNS + col;
-                        if (depth[cell] == Double.NEGATIVE_INFINITY) continue;
-
-                        float gx = (col - (EggStartupAnimation.COLUMNS - 1) * 0.5f) * EggStartupAnimation.CELL_WIDTH - 2.0f;
-                        float gy = (row - (EggStartupAnimation.ROWS - 1) * 0.5f) * EggStartupAnimation.CELL_HEIGHT - 2.0f;
-                        float sx = centerX + gx * scale;
-                        float sy = centerY + gy * scale;
-                        float sizePx = 5.0f * scale;
-
-                        float seed = cellNoise(cell);
-                        float brightness = MathHelper.clamp(light[cell] + (seed - 0.5f) * 0.18f, 0.0f, 1.0f);
-                        emitGlyphQuad(mesh, sx, sy, sizePx, sizePx, brightness, alpha, atlasW, atlasH);
-                    }
+                if (eggAlpha > 0.002f) {
+                    shadeEgg();
+                    emitEgg(mesh, atlasW, atlasH);
                 }
 
                 float cellStepX = titleWidth / TITLE_MASK.cols;
@@ -1900,6 +1859,66 @@ public class EggTitleScreen extends Screen {
                 }
             } finally {
                 allocator.reset();
+            }
+        }
+
+        private void shadeEgg() {
+            Arrays.fill(depth, Double.NEGATIVE_INFINITY);
+            double yaw = seconds * 0.68 + tiltX * 0.34;
+            double lean = -0.37 + tiltX * 0.16 + Math.sin(seconds * 1.05) * 0.04;
+            double pitch = -tiltY * 0.22 + Math.sin(seconds * 0.85) * 0.10;
+            double cosYaw = Math.cos(yaw);
+            double sinYaw = Math.sin(yaw);
+            double cosLean = Math.cos(lean);
+            double sinLean = Math.sin(lean);
+            double cosPitch = Math.cos(pitch);
+            double sinPitch = Math.sin(pitch);
+
+            for (EggStartupAnimation.ShellPoint p : EggStartupAnimation.SHELL) {
+                double spinX = p.x() * cosYaw + p.z() * sinYaw;
+                double spinZ = p.z() * cosYaw - p.x() * sinYaw;
+                double tiltPosY = p.y() * cosPitch - spinZ * sinPitch;
+                double z = spinZ * cosPitch + p.y() * sinPitch;
+                double perspective = 1.0 / (1.0 - z * 0.17);
+                int col = (int) Math.round((EggStartupAnimation.COLUMNS - 1) * 0.5
+                        + (spinX * cosLean - tiltPosY * sinLean) * perspective / EggStartupAnimation.CELL_DEPTH_X);
+                int row = (int) Math.round((EggStartupAnimation.ROWS - 1) * 0.5
+                        - (tiltPosY * cosLean + spinX * sinLean) * perspective / EggStartupAnimation.CELL_DEPTH_Y);
+                if (col < 0 || col >= EggStartupAnimation.COLUMNS || row < 0 || row >= EggStartupAnimation.ROWS) continue;
+                int cell = row * EggStartupAnimation.COLUMNS + col;
+                if (z <= depth[cell]) continue;
+                depth[cell] = z;
+
+                double normalX = p.nx() * cosYaw + p.nz() * sinYaw;
+                double normalZ = p.nz() * cosYaw - p.nx() * sinYaw;
+                double normalY = p.ny() * cosPitch - normalZ * sinPitch;
+                double nz = normalZ * cosPitch + p.ny() * sinPitch;
+                double nx = normalX * cosLean - normalY * sinLean;
+                double ny = normalY * cosLean + normalX * sinLean;
+                double diffuse = Math.max(0.0, -nx * 0.48 + ny * 0.58 + nz * 0.65);
+                double gloss = Math.pow(Math.max(0.0, -nx * 0.30 + ny * 0.39 + nz * 0.87), 13);
+                double rim = Math.pow(1.0 - Math.max(0.0, nz), 3) * Math.max(0.0, (ny - nx * 0.5) * 0.55 + 0.18);
+                double bounce = Math.max(0.0, nx * 0.62 - ny * 0.38 + nz * 0.18);
+                light[cell] = (float) Math.min(1.0, 0.12 + diffuse * 0.57 + gloss * 0.34 + rim * 0.42 + bounce * 0.23 + p.grain() * 0.10);
+            }
+        }
+
+        private void emitEgg(BufferBuilder mesh, float atlasW, float atlasH) {
+            for (int row = 0; row < EggStartupAnimation.ROWS; row++) {
+                for (int col = 0; col < EggStartupAnimation.COLUMNS; col++) {
+                    int cell = row * EggStartupAnimation.COLUMNS + col;
+                    if (depth[cell] == Double.NEGATIVE_INFINITY) continue;
+
+                    float gx = (col - (EggStartupAnimation.COLUMNS - 1) * 0.5f) * EggStartupAnimation.CELL_WIDTH - 2.0f;
+                    float gy = (row - (EggStartupAnimation.ROWS - 1) * 0.5f) * EggStartupAnimation.CELL_HEIGHT - 2.0f;
+                    float sx = centerX + gx * eggScale;
+                    float sy = centerY + gy * eggScale;
+                    float sizePx = 5.0f * eggScale;
+
+                    float seed = cellNoise(cell);
+                    float brightness = MathHelper.clamp(light[cell] + (seed - 0.5f) * 0.18f, 0.0f, 1.0f);
+                    emitGlyphQuad(mesh, sx, sy, sizePx, sizePx, brightness, eggAlpha, atlasW, atlasH);
+                }
             }
         }
 
