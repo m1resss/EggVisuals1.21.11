@@ -74,7 +74,8 @@ final class MenuGradientAscii implements DrawBatcher.Batched {
 
     private static final int FIELD_UBO_BYTES = 176;
     private static final int AUX_UBO_BYTES = 496;
-    private static final int GLYPH_UBO_BYTES = 80;
+    private static final int HALO_UBO_BYTES = 80;
+    private static final int COMPOSITE_UBO_BYTES = 128;
     private static final int BLUR_UBO_BYTES = 16;
 
     private static final float[] OKLAB_RAMP = buildLabRamp();
@@ -109,6 +110,15 @@ final class MenuGradientAscii implements DrawBatcher.Batched {
     private float fbW;
     private float fbH;
     private float revealAlpha;
+    private float eggCenterU;
+    private float eggCenterV;
+    private float eggRadiusU;
+    private float eggRadiusV;
+    private float eggFocusWeight;
+    private float titleCenterU;
+    private float titleCenterV;
+    private float titleRadiusU;
+    private float titleRadiusV;
 
     private float animTime;
     private float glyphTime;
@@ -141,10 +151,21 @@ final class MenuGradientAscii implements DrawBatcher.Batched {
     }
 
     void queue(MinecraftClient client, float sw, float sh, float fbW, float fbH,
-               double mouseX, double mouseY, float dt, float alpha) {
+               double mouseX, double mouseY, float dt, float alpha,
+               float eggCenterU, float eggCenterV, float eggRadiusU, float eggRadiusV, float eggFocusWeight,
+               float titleCenterU, float titleCenterV, float titleRadiusU, float titleRadiusV) {
         this.fbW = fbW;
         this.fbH = fbH;
         this.revealAlpha = alpha;
+        this.eggCenterU = eggCenterU;
+        this.eggCenterV = eggCenterV;
+        this.eggRadiusU = eggRadiusU;
+        this.eggRadiusV = eggRadiusV;
+        this.eggFocusWeight = eggFocusWeight;
+        this.titleCenterU = titleCenterU;
+        this.titleCenterV = titleCenterV;
+        this.titleRadiusU = titleRadiusU;
+        this.titleRadiusV = titleRadiusV;
         this.hasData = client != null && alpha > 0.002f && fbW > 0.0f && fbH > 0.0f && GlStateSnapshot.isOpenGl();
         if (!this.hasData) return;
 
@@ -259,8 +280,8 @@ final class MenuGradientAscii implements DrawBatcher.Batched {
 
         writeFieldUbo(encoder, aspect);
         writeAuxUbo(encoder, aspect);
-        writeGlyphUbo(encoder, haloUbo, haloBuf, w, h, cellW, cellH, offX, offY, w / (float) haloW, GRADIENT_OPACITY);
-        writeGlyphUbo(encoder, compositeUbo, compositeBuf, w, h, cellW, cellH, offX, offY, GLOW, GRADIENT_OPACITY);
+        writeHaloUbo(encoder, w, h, cellW, cellH, offX, offY, w / (float) haloW);
+        writeCompositeUbo(encoder, w, h, cellW, cellH, offX, offY);
 
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null) return;
@@ -394,15 +415,15 @@ final class MenuGradientAscii implements DrawBatcher.Batched {
         if (allocator == null) allocator = new BufferAllocator(512);
         if (fieldBuf == null) fieldBuf = MemoryUtil.memAlloc(FIELD_UBO_BYTES);
         if (auxBuf == null) auxBuf = MemoryUtil.memAlloc(AUX_UBO_BYTES);
-        if (haloBuf == null) haloBuf = MemoryUtil.memAlloc(GLYPH_UBO_BYTES);
+        if (haloBuf == null) haloBuf = MemoryUtil.memAlloc(HALO_UBO_BYTES);
         if (blurBuf == null) blurBuf = MemoryUtil.memAlloc(BLUR_UBO_BYTES);
-        if (compositeBuf == null) compositeBuf = MemoryUtil.memAlloc(GLYPH_UBO_BYTES);
+        if (compositeBuf == null) compositeBuf = MemoryUtil.memAlloc(COMPOSITE_UBO_BYTES);
 
         if (fieldUbo == null) fieldUbo = createUbo("egg:menu_ascii_field_ubo", FIELD_UBO_BYTES);
         if (auxUbo == null) auxUbo = createUbo("egg:menu_ascii_aux_ubo", AUX_UBO_BYTES);
-        if (haloUbo == null) haloUbo = createUbo("egg:menu_ascii_halo_ubo", GLYPH_UBO_BYTES);
+        if (haloUbo == null) haloUbo = createUbo("egg:menu_ascii_halo_ubo", HALO_UBO_BYTES);
         if (blurUbo == null) blurUbo = createUbo("egg:menu_ascii_blur_ubo", BLUR_UBO_BYTES);
-        if (compositeUbo == null) compositeUbo = createUbo("egg:menu_bg_uniform", GLYPH_UBO_BYTES);
+        if (compositeUbo == null) compositeUbo = createUbo("egg:menu_bg_uniform", COMPOSITE_UBO_BYTES);
     }
 
     private void uploadQuad(CommandEncoder encoder) {
@@ -485,17 +506,31 @@ final class MenuGradientAscii implements DrawBatcher.Batched {
         encoder.writeToBuffer(auxUbo.slice(0, AUX_UBO_BYTES), auxBuf);
     }
 
-    private void writeGlyphUbo(CommandEncoder encoder, GpuBuffer ubo, ByteBuffer buf,
-                               float resX, float resY, float cellW, float cellH,
-                               float offX, float offY, float glowOrDownscale, float gradientOpacity) {
-        buf.clear();
-        buf.putFloat(resX).putFloat(resY).putFloat(cellW).putFloat(cellH);
-        buf.putFloat(offX).putFloat(offY).putFloat(atlasCols).putFloat(atlasRows);
-        buf.putFloat(atlasCount).putFloat(DENSITY).putFloat(GLYPH_OPACITY).putFloat(FLICKER);
-        buf.putFloat(glyphTime).putFloat(VARIATION).putFloat(glowOrDownscale).putFloat(gradientOpacity);
-        buf.putFloat(GRAIN).putFloat(frameSeed).putFloat(DEPTH_OF_FIELD).putFloat(revealAlpha);
-        buf.flip();
-        encoder.writeToBuffer(ubo.slice(0, GLYPH_UBO_BYTES), buf);
+    private void writeHaloUbo(CommandEncoder encoder, float resX, float resY, float cellW, float cellH,
+                              float offX, float offY, float downscale) {
+        haloBuf.clear();
+        haloBuf.putFloat(resX).putFloat(resY).putFloat(cellW).putFloat(cellH);
+        haloBuf.putFloat(offX).putFloat(offY).putFloat(atlasCols).putFloat(atlasRows);
+        haloBuf.putFloat(atlasCount).putFloat(DENSITY).putFloat(GLYPH_OPACITY).putFloat(FLICKER);
+        haloBuf.putFloat(glyphTime).putFloat(VARIATION).putFloat(downscale).putFloat(GRADIENT_OPACITY);
+        haloBuf.putFloat(GRAIN).putFloat(frameSeed).putFloat(DEPTH_OF_FIELD).putFloat(revealAlpha);
+        haloBuf.flip();
+        encoder.writeToBuffer(haloUbo.slice(0, HALO_UBO_BYTES), haloBuf);
+    }
+
+    private void writeCompositeUbo(CommandEncoder encoder, float resX, float resY, float cellW, float cellH,
+                                   float offX, float offY) {
+        compositeBuf.clear();
+        compositeBuf.putFloat(resX).putFloat(resY).putFloat(cellW).putFloat(cellH);
+        compositeBuf.putFloat(offX).putFloat(offY).putFloat(atlasCols).putFloat(atlasRows);
+        compositeBuf.putFloat(atlasCount).putFloat(DENSITY).putFloat(GLYPH_OPACITY).putFloat(FLICKER);
+        compositeBuf.putFloat(glyphTime).putFloat(VARIATION).putFloat(GLOW).putFloat(GRADIENT_OPACITY);
+        compositeBuf.putFloat(GRAIN).putFloat(frameSeed).putFloat(DEPTH_OF_FIELD).putFloat(revealAlpha);
+        compositeBuf.putFloat(eggCenterU).putFloat(eggCenterV).putFloat(eggRadiusU).putFloat(eggRadiusV);
+        compositeBuf.putFloat(titleCenterU).putFloat(titleCenterV).putFloat(titleRadiusU).putFloat(titleRadiusV);
+        compositeBuf.putFloat(eggFocusWeight).putFloat(1.0f).putFloat(0.0f).putFloat(0.0f);
+        compositeBuf.flip();
+        encoder.writeToBuffer(compositeUbo.slice(0, COMPOSITE_UBO_BYTES), compositeBuf);
     }
 
     private void writeBlurUbo(CommandEncoder encoder, float sx, float sy) {

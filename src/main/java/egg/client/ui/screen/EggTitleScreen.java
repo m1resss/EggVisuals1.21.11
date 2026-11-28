@@ -312,16 +312,46 @@ public class EggTitleScreen extends Screen {
         float logoBlend = smooth((musicMotion - 0.58f) / 0.36f);
         double timeSec = (now - START_NANOS) / 1_000_000_000.0;
 
+        float currentEggScale = MathHelper.lerp(musicMotion, homeScale, dockedEggWidth / gridWidth);
+        float eggFocusW = gridWidth * currentEggScale;
+        float eggFocusH = gridHeight * currentEggScale;
+        float curTitleCenterX = MathHelper.lerp(musicMotion, layout.colX + layout.colW * 0.5f, mediaTitleCenterX);
+        float curTitleTopY = MathHelper.lerp(musicMotion, layout.titleY, headerCenterY - mediaTitleHeight * 0.5f);
+        float curTitleW = MathHelper.lerp(musicMotion, layout.titleW, mediaTitleWidth);
+        float curTitleH = titleHeight * (curTitleW / layout.titleW);
+
         boolean prevBatch = DrawBatcher.isEnabled();
         DrawBatcher.setEnabledSilent(true);
         try {
-            bgBatch.queue(client, sw, sh, fbW, fbH, mouseX, mouseY, dt, revealAlpha);
+            bgBatch.queue(
+                    client, sw, sh, fbW, fbH, mouseX, mouseY, dt, revealAlpha,
+                    eggX / Math.max(1.0f, sw),
+                    1.0f - eggY / Math.max(1.0f, sh),
+                    (eggFocusW * 0.62f) / Math.max(1.0f, sw),
+                    (eggFocusH * 0.56f) / Math.max(1.0f, sh),
+                    1.0f - logoBlend,
+                    curTitleCenterX / Math.max(1.0f, sw),
+                    1.0f - (curTitleTopY + curTitleH * 0.5f) / Math.max(1.0f, sh),
+                    (curTitleW * 0.72f) / Math.max(1.0f, sw),
+                    Math.max(0.11f, curTitleH * 1.9f / Math.max(1.0f, sh))
+            );
             eggBatch.queue(client, sw, sh, eggX, eggY,
-                    MathHelper.lerp(musicMotion, homeScale, dockedEggWidth / gridWidth),
-                    MathHelper.lerp(musicMotion, layout.colX + layout.colW * 0.5f, mediaTitleCenterX),
-                    MathHelper.lerp(musicMotion, layout.titleY, headerCenterY - mediaTitleHeight * 0.5f),
-                    MathHelper.lerp(musicMotion, layout.titleW, mediaTitleWidth),
+                    currentEggScale,
+                    curTitleCenterX,
+                    curTitleTopY,
+                    curTitleW,
                     timeSec, tiltX, tiltY, revealAlpha, revealAlpha * (1f - logoBlend));
+
+            float baseTitleMeasure = Math.max(1.0f, Fonts.b.a("Egg Visuals", 20.0f));
+            float targetTextW = MathHelper.lerp(musicMotion, layout.colW * 0.92f, mediaTitleWidth * 0.94f);
+            float titleFontSize = MathHelper.clamp(20.0f * (targetTextW / baseTitleMeasure), 11.0f, 24.0f);
+            float drawnTitleW = Fonts.b.a("Egg Visuals", titleFontSize);
+            float titleX = curTitleCenterX - drawnTitleW * 0.5f;
+            float titleTextY = Fonts.b.a(titleFontSize, curTitleTopY + curTitleH * 0.52f);
+            Fonts.b.a(null, "Egg Visuals", titleX, titleTextY + 1.2f, titleFontSize,
+                    ColorUtil.withAlphaFloat(0xC8040710, revealAlpha));
+            Fonts.b.a(null, "Egg Visuals", titleX, titleTextY, titleFontSize,
+                    ColorUtil.withAlphaFloat(0xFFF6F9FF, revealAlpha));
             if (logoBlend > 0.002f) {
                 float logoSize = MathHelper.lerp(logoBlend, dockedEggWidth * 1.2f, dockedEggWidth);
                 Draw2DProcessor.INSTANCE.a(null, ICON_EGG,
@@ -1707,23 +1737,6 @@ public class EggTitleScreen extends Screen {
                     emitEgg(mesh, atlasW, atlasH);
                 }
 
-                float cellStepX = titleWidth / TITLE_MASK.cols;
-                float cellStepY = cellStepX * (8.0f / 6.0f);
-                float glyphSize = cellStepX * (5.0f / 6.0f);
-                float titleStartX = titleCenterX - titleWidth * 0.5f;
-                for (int r = 0; r < TITLE_MASK.rows; r++) {
-                    for (int c = 0; c < TITLE_MASK.cols; c++) {
-                        float lvl = TITLE_MASK.levels[r * TITLE_MASK.cols + c];
-                        if (lvl <= 0.01f) continue;
-                        float wave = 0.82f + 0.18f * (float) Math.sin(seconds * 1.8 - c * 0.11 + r * 0.15);
-                        float seed = cellNoise(r * 193 + c * 37);
-                        float brightness = MathHelper.clamp(lvl * wave + (seed - 0.5f) * 0.14f, 0.35f, 1.0f);
-                        float sx = titleStartX + c * cellStepX;
-                        float sy = titleTopY + r * cellStepY;
-                        emitGlyphQuad(mesh, sx, sy, glyphSize, glyphSize, brightness, alpha, atlasW, atlasH);
-                    }
-                }
-
                 BuiltBuffer built = mesh.endNullable();
                 if (built != null) {
                     try {
@@ -1813,10 +1826,10 @@ public class EggTitleScreen extends Screen {
             int glyph = Math.min(EggStartupAnimation.GLYPH_BITS.length - 1,
                     (int) (brightness * EggStartupAnimation.GLYPH_BITS.length));
             float smoothB = smooth(brightness * 1.35f);
-            int r = MathHelper.clamp(Math.round(MathHelper.lerp(smoothB, 141, 255)), 0, 255);
-            int g = MathHelper.clamp(Math.round(MathHelper.lerp(smoothB, 148, 255)), 0, 255);
-            int b = MathHelper.clamp(Math.round(MathHelper.lerp(smoothB, 158, 255)), 0, 255);
-            int a = MathHelper.clamp(Math.round((0.68f + brightness * 0.32f) * alpha * 255.0f), 0, 255);
+            int r = MathHelper.clamp(Math.round(MathHelper.lerp(smoothB, 138, 255)), 0, 255);
+            int g = MathHelper.clamp(Math.round(MathHelper.lerp(smoothB, 178, 255)), 0, 255);
+            int b = MathHelper.clamp(Math.round(MathHelper.lerp(smoothB, 240, 255)), 0, 255);
+            int a = MathHelper.clamp(Math.round((0.76f + brightness * 0.24f) * alpha * 255.0f), 0, 255);
 
             float u0 = (glyph * EggStartupAnimation.CELL_WIDTH) / atlasW;
             float u1 = (glyph * EggStartupAnimation.CELL_WIDTH + 5.0f) / atlasW;

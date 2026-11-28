@@ -11,6 +11,9 @@ layout(std140) uniform MenuBgData {
     vec4 GlyphParams;
     vec4 StyleParams;
     vec4 ExtraParams;
+    vec4 EggFocus;
+    vec4 TitleFocus;
+    vec4 FocusStrength;
 };
 
 in vec2 screenUv;
@@ -71,6 +74,19 @@ void main() {
     vec4 base = texture(Sampler0, screenUv) * StyleParams.w;
     vec4 glyph = glyphAt(gl_FragCoord.xy);
     vec4 halo = texture(Sampler3, screenUv) * StyleParams.z;
+
+    float eggDist = length((screenUv - EggFocus.xy) / max(EggFocus.zw, vec2(0.01)));
+    float eggDim = (1.0 - smoothstep(0.45, 1.30, eggDist)) * FocusStrength.x;
+
+    float titleDist = length((screenUv - TitleFocus.xy) / max(TitleFocus.zw, vec2(0.01)));
+    float titleDim = (1.0 - smoothstep(0.35, 1.25, titleDist)) * FocusStrength.y;
+
+    float focusDim = max(eggDim, titleDim);
+    base.rgb *= 1.0 - focusDim * 0.72;
+    base.a *= 1.0 - focusDim * 0.35;
+    glyph *= 1.0 - focusDim * 0.90;
+    halo *= 1.0 - focusDim * 0.85;
+
     vec4 color = base + glyph + halo;
 
     float frame = ExtraParams.y;
