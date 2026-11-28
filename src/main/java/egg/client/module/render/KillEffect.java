@@ -10,6 +10,8 @@ import egg.client.render.world.AshKillRenderer;
 import egg.client.render.world.GroundFormRenderer;
 import egg.client.render.world.IceFreezeKillRenderer;
 import egg.client.render.world.KillModelPass;
+import egg.client.render.world.ShahedKillRenderer;
+import net.minecraft.client.render.entity.model.BipedEntityModel;
 import egg.client.ui.theme.Theme;
 import egg.client.util.EntityUtil;
 import net.minecraft.block.BlockState;
@@ -71,10 +73,11 @@ public class KillEffect extends Module {
     private static final String GROUND_FORM = "Врос в мир";
     private static final String ICE = "Лед";
     private static final String ASH = "Пепел";
+    private static final String SHAHED = "Шахед";
     private static final long ASCENSION_DURATION = 1_650_000_000L;
 
     private final ModeSetting mode = new ModeSetting("Эффект", "Бабочки", "Тип эффекта при смерти противника",
-            "Бабочки", "Стекло", ASCENSION, GROUND_FORM, ICE, ASH) {
+            "Бабочки", "Стекло", ASCENSION, GROUND_FORM, ICE, ASH, SHAHED) {
         @Override
         public void set(String value) {
             super.set("Лед1".equals(value) || "Лед2".equals(value) ? ICE : ASH.equalsIgnoreCase(value) ? ASH : value);
@@ -106,6 +109,7 @@ public class KillEffect extends Module {
     private final KillModelPass killModel = new KillModelPass();
     private final IceFreezeKillRenderer iceFreeze = new IceFreezeKillRenderer(killModel);
     private final AshKillRenderer ash = new AshKillRenderer(killModel);
+    private final ShahedKillRenderer shahed = new ShahedKillRenderer();
     private final List<ButterflySwarmInstance> butterflySwarms = new ArrayList<>();
     private final List<DeathGlassShard> particles = new ArrayList<>();
     private final Map<Integer, Long> recentAttacks = new ConcurrentHashMap<>();
@@ -134,8 +138,8 @@ public class KillEffect extends Module {
         bounce.setVisible(() -> "Стекло".equals(mode.get()));
         sparkle.setVisible(() -> "Стекло".equals(mode.get()));
 
-        syncColor.setVisible(() -> !mode.is(GROUND_FORM) && !isMaterialEffect());
-        color.setVisible(() -> !mode.is(GROUND_FORM) && !isMaterialEffect() && !syncColor.isEnabled());
+        syncColor.setVisible(() -> !mode.is(GROUND_FORM) && !mode.is(SHAHED) && !isMaterialEffect());
+        color.setVisible(() -> !mode.is(GROUND_FORM) && !mode.is(SHAHED) && !isMaterialEffect() && !syncColor.isEnabled());
 
         addSettings(mode, onlyTarget, onlyPlayers, sound, syncColor, color,
                 butterflyAmount, butterflySize, butterflySpeed, butterflyLifetime, butterflyTrails, butterflyRainbow,
@@ -177,7 +181,7 @@ public class KillEffect extends Module {
         TrackedVictim v = victimsById.computeIfAbsent(target.getId(), id -> new TrackedVictim(target));
         v.lastAttackTime = now;
         v.update(target);
-        if (ASCENSION.equals(mode.get()) || isMaterialEffect()) v.ascensionModel = captureAscensionModel(target);
+        if (ASCENSION.equals(mode.get()) || SHAHED.equals(mode.get()) || isMaterialEffect()) v.ascensionModel = captureAscensionModel(target);
         if (mode.is(GROUND_FORM)) v.groundShape = groundForm.capture(target);
         if (v.name != null && !v.name.isEmpty()) {
             victimsByName.put(v.name.toLowerCase(), v);
@@ -211,6 +215,9 @@ public class KillEffect extends Module {
                 EntityRenderState model = captureAscensionModel(entity);
                 hiddenOriginals.put(entity, System.nanoTime());
                 spawnAscension(entity.getX(), entity.getY(), entity.getZ(), model);
+            } else if (SHAHED.equals(curMode)) {
+                EntityRenderState model = captureAscensionModel(entity);
+                spawnShahed(entity, entity.getEntityPos(), model);
             } else if (GROUND_FORM.equals(curMode)) {
                 spawnGroundForm(entity, entity.getEntityPos(), groundForm.capture(entity));
             } else if (isMaterialEffect()) {
@@ -261,7 +268,7 @@ public class KillEffect extends Module {
                 double distSq = deathPos.squaredDistanceTo(mc.player.getX(), mc.player.getY(), mc.player.getZ());
                 if (distSq <= 256.0) {
                     if (deadEntities.add(id)) {
-                        EntityRenderState model = (ASCENSION.equals(mode.get()) || isMaterialEffect()) && entity != null
+                        EntityRenderState model = (ASCENSION.equals(mode.get()) || SHAHED.equals(mode.get()) || isMaterialEffect()) && entity != null
                                 ? captureAscensionModel(entity) : v != null ? v.ascensionModel : null;
                         GroundFormRenderer.Shape shape = mode.is(GROUND_FORM) && entity != null
                                 ? groundForm.capture(entity) : v != null ? v.groundShape : null;
@@ -333,12 +340,20 @@ public class KillEffect extends Module {
             spawnButterflySwarmAt(bx, by, bz, height);
         } else if (ASCENSION.equals(curMode)) {
             spawnAscension(bx, by, bz, model);
+        } else if (SHAHED.equals(curMode)) {
+            spawnShahed(null, new Vec3d(bx, by, bz), model);
         } else if (GROUND_FORM.equals(curMode)) {
             spawnGroundForm(null, new Vec3d(bx, by, bz), shape);
         } else if (isMaterialEffect()) {
             spawnMaterialEffect(null, new Vec3d(bx, by, bz), height, width, model);
         } else {
             spawnGlassBurstAt(bx, by, bz, height);
+        }
+    }
+
+    private void spawnShahed(Entity entity, Vec3d position, EntityRenderState model) {
+        if (shahed.spawn(mc, position, model, sound.isEnabled()) && entity != null) {
+            hiddenOriginals.put(entity, System.nanoTime());
         }
     }
 
@@ -362,7 +377,7 @@ public class KillEffect extends Module {
     }
 
     public boolean shouldHideOriginal(Entity entity) {
-        if (!isEnabled() || (!mode.is(ASCENSION) && !mode.is(GROUND_FORM) && !isMaterialEffect())) return false;
+        if (!isEnabled() || (!mode.is(ASCENSION) && !mode.is(GROUND_FORM) && !mode.is(SHAHED) && !isMaterialEffect())) return false;
         if (!(entity instanceof LivingEntity living) || !living.isDead()) return false;
         if (!hiddenOriginals.containsKey(entity)) {
             onEntityDeath(entity);
@@ -422,13 +437,24 @@ public class KillEffect extends Module {
         return instance != null && instance.killModel.isRendering(state);
     }
 
+    public static boolean isRenderingShahed(EntityRenderState state) {
+        return instance != null && instance.shahed.isRendering(state);
+    }
+
+    public static void applyShahedPose(BipedEntityRenderState state, BipedEntityModel<?> model) {
+        if (instance != null) {
+            instance.shahed.applyPose(state, model);
+        }
+    }
+
     public static boolean isRenderingUpright(EntityRenderState state) {
-        return instance != null && (instance.renderingAscension == state || instance.killModel.isRendering(state));
+        return instance != null && (instance.renderingAscension == state || instance.killModel.isRendering(state) || instance.shahed.isRendering(state));
     }
 
     public void queueModels(MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState camera) {
         if (!isEnabled()) return;
         groundForm.queue(mc, matrices, queue, camera);
+        shahed.queueModels(mc, matrices, queue, camera);
         long now = System.nanoTime();
         ascensions.removeIf(effect -> effect.world() != mc.world || now - effect.started() >= ASCENSION_DURATION);
         if (ascensions.isEmpty()) return;
@@ -681,11 +707,13 @@ public class KillEffect extends Module {
         if (!isEnabled()) return;
         iceFreeze.render(matrices, camera, tickDelta, immediate, camPos, sound.isEnabled());
         ash.render(mc, matrices, camera, camPos, sound.isEnabled());
+        shahed.renderWorld3D(mc, matrices, camera, immediate, camPos);
     }
 
     private void clearMaterialEffects() {
         iceFreeze.clear();
         ash.clear();
+        shahed.clear();
         killModel.clear();
     }
 

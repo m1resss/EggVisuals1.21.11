@@ -1153,6 +1153,7 @@ public class ClickGuiScreen extends Screen {
         MODULE_KEYWORDS.put("Crosshair", new String[]{"прицел", "крестик", "точка", "кастом прицел", "crosshair"});
         MODULE_KEYWORDS.put("HitReach", new String[]{"круги дистанции", "круги", "круг", "удар", "хит", "рич", "дистанция", "крит", "хитрич", "hitreach", "reach", "attack"});
         MODULE_KEYWORDS.put("Hitmarker", new String[]{"хитмаркер", "маркер удара", "звук удара", "колокольчик", "hitmarker"});
+        MODULE_KEYWORDS.put("KillEffect", new String[]{"килл", "киллэффект", "смерть", "убийство", "бабочки", "стекло", "пепел", "лед", "шахед", "дрон", "взрыв", "killeffect"});
         MODULE_KEYWORDS.put("HitEffect", new String[]{"хитэффект", "эффект удара", "разрез", "слэш", "линза", "удар", "крит", "hiteffect", "slash", "impact"});
         MODULE_KEYWORDS.put("HitSounds", new String[]{"хитсаунд", "хит саунд", "звук удара", "звуки попадания", "звук попадания", "hitsounds", "hitsound", "skeet", "neverlose"});
         MODULE_KEYWORDS.put("ItemPhysic", new String[]{"физика", "дроп", "вещи", "предметы", "реалистичный дроп", "item physic"});

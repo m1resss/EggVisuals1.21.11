@@ -29,6 +29,9 @@ public abstract class PlayerEntityModelMixin extends BipedEntityModel<PlayerEnti
 
     @Inject(method = "setAngles(Lnet/minecraft/client/render/entity/state/PlayerEntityRenderState;)V", at = @At("RETURN"))
     private void onSetAngles(PlayerEntityRenderState state, CallbackInfo ci) {
+        if (egg.client.module.render.KillEffect.isRenderingShahed(state)) {
+            return;
+        }
         Fun fun = ModuleManager.getInstance().getModule(Fun.class);
         if (fun != null && fun.isEnabled() && fun.isRaisedArms()) {
             MinecraftClient mc = MinecraftClient.getInstance();
