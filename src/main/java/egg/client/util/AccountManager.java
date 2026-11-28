@@ -17,7 +17,10 @@ import java.io.File;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -28,7 +31,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 
 public final class AccountManager {
-    private static final AccountManager INSTANCE = new AccountManager();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final Pattern VALID_NAME = Pattern.compile("^[a-zA-Z0-9_]{3,16}$");
 
@@ -40,6 +42,8 @@ public final class AccountManager {
             "Fox", "Wolf", "Blade", "Ray", "Hawk", "Knight", "Spark", "Drift",
             "Pulse", "Vex", "Crow", "Viper", "Star", "Edge", "Echo", "Lynx"
     };
+
+    private static final AccountManager INSTANCE = new AccountManager();
 
     private final List<String> accounts = new ArrayList<>();
     private final File file;
@@ -190,22 +194,36 @@ public final class AccountManager {
     }
 
     public synchronized void save() {
+        Path destination = file.toPath();
+        Path pending = null;
         try {
-            File parent = file.getParentFile();
-            if (parent != null && !parent.exists()) {
-                parent.mkdirs();
-            }
+            Path directory = destination.getParent();
+            Files.createDirectories(directory);
             JsonObject root = new JsonObject();
-            JsonArray arr = new JsonArray();
-            for (String acc : accounts) {
-                arr.add(acc);
+            JsonArray entries = new JsonArray();
+            for (String account : accounts) {
+                entries.add(account);
             }
-            root.add("accounts", arr);
-            try (Writer writer = Files.newBufferedWriter(file.toPath(), StandardCharsets.UTF_8)) {
+            root.add("accounts", entries);
+            pending = Files.createTempFile(directory, "accounts-", ".tmp");
+            try (Writer writer = Files.newBufferedWriter(pending, StandardCharsets.UTF_8)) {
                 GSON.toJson(root, writer);
+            }
+            try {
+                Files.move(pending, destination, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(pending, destination, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (Exception e) {
             EggClient.LOGGER.warn("[AccountManager] Failed to save accounts.json", e);
+        } finally {
+            if (pending != null) {
+                try {
+                    Files.deleteIfExists(pending);
+                } catch (java.io.IOException e) {
+                    EggClient.LOGGER.warn("[AccountManager] Failed to remove a temporary accounts file", e);
+                }
+            }
         }
     }
 }

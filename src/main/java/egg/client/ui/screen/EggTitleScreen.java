@@ -6,7 +6,9 @@ import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import egg.client.module.ModuleManager;
 import egg.client.module.misc.DiscordRPC;
+import egg.client.module.render.Lyrics;
 import egg.client.render.EggStartupAnimation;
 import egg.client.render.StartupOverlayControl;
 import egg.client.render.msdf.Draw2DProcessor;
@@ -395,6 +397,14 @@ public class EggTitleScreen extends Screen {
             renderChangelogButton(revealAlpha, updateInfo != null || updateAnim > 0.01f);
             if (updateInfo != null && updateAnim > 0.01f) {
                 renderUpdateBanner(updateInfo, mouseX, mouseY, allowMenuHover, revealAlpha, hoverBlend);
+            }
+
+            Lyrics lyrics = ModuleManager.getInstance().getModule(Lyrics.class);
+            if (lyrics != null && !underOverlay) {
+                float captionCenterX = sw * eggCenterNormX;
+                float captionWidth = 2f * (Math.min(captionCenterX, layout.colX - captionCenterX) - 12f);
+                float captionAlpha = revealAlpha * (1f - Math.max(changelogAnim, Math.max(accountsAnim, exitDialogAnim)));
+                lyrics.renderMenu(captionCenterX, sh - 28f, captionWidth, captionAlpha);
             }
 
             Fonts.sfRegular.a(null, "Egg Visuals • 1.21.11", 12.0f, sh - 17.0f, 8.2f,

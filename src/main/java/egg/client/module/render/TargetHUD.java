@@ -9,6 +9,7 @@ import egg.client.module.setting.SliderSetting;
 import egg.client.render.Render2D;
 import egg.client.render.hud.HudContextMenu;
 import egg.client.render.hud.HudSnapHelper;
+import egg.client.render.hud.TargetPortrait;
 import egg.client.render.msdf.Draw2DProcessor;
 import egg.client.render.msdf.Fonts;
 import egg.client.render.msdf.pipeline.DrawBatcher;
@@ -22,9 +23,9 @@ import egg.client.util.animation.SpringAnimation;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.RenderTickCounter;
+import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
@@ -74,7 +75,11 @@ public class TargetHUD extends Module {
     private final SliderSetting posX = new SliderSetting("X", 0.52, 0.0, 1.0, 0.001, "Позиция X");
     private final SliderSetting posY = new SliderSetting("Y", 0.68, 0.0, 1.0, 0.001, "Позиция Y");
 
+    private ClientWorld presentedWorld;
     private LivingEntity currentTarget = null;
+    private LivingEntity presentedTarget;
+    private TargetPortrait presentedPortrait;
+    private float presentedBaseScale = 1.0f;
     private float targetTimer = 0.0f;
     private float animAlpha = 0.0f;
     private float visualHp = 20.0f;
@@ -160,6 +165,12 @@ public class TargetHUD extends Module {
         this.lastEatStack = ItemStack.EMPTY;
         this.eatTimerSeconds = 0.0f;
         this.sideAnim = -1.0f;
+        this.presentedWorld = null;
+        this.currentTarget = null;
+        this.presentedTarget = null;
+        this.presentedPortrait = null;
+        this.targetTimer = 0.0f;
+        this.animAlpha = 0.0f;
     }
 
     public void render(DrawContext context, RenderTickCounter tickCounter) {
@@ -175,40 +186,51 @@ public class TargetHUD extends Module {
 
         float tickDelta = tickCounter != null ? tickCounter.getTickProgress(true) : 0.0f;
 
+        if (presentedWorld != mc.world) {
+            currentTarget = null;
+            presentedTarget = null;
+            presentedPortrait = null;
+            targetTimer = 0.0f;
+            animAlpha = 0.0f;
+            popSpring.setValue(0.0f);
+            presentedWorld = mc.world;
+        }
+
         updateTargetAcquisition(mc, dt);
-
         boolean inGui = mc.currentScreen instanceof ClickGuiScreen || mc.currentScreen instanceof ChatScreen;
-        LivingEntity renderTarget = currentTarget;
-
-        if (renderTarget == null || !renderTarget.isAlive()) {
-            if (inGui) {
-                renderTarget = mc.player;
-            }
+        LivingEntity candidate = currentTarget != null && currentTarget.isAlive() ? currentTarget : inGui ? mc.player : null;
+        boolean anchored = candidate != null && mode.is("В мире") && candidate != mc.player && !inGui;
+        boolean shown = candidate != null;
+        if (anchored) {
+            double x = MathHelper.lerp(tickDelta, candidate.lastRenderX, candidate.getX());
+            double y = MathHelper.lerp(tickDelta, candidate.lastRenderY, candidate.getY()) + candidate.getHeight() * 0.52;
+            double z = MathHelper.lerp(tickDelta, candidate.lastRenderZ, candidate.getZ());
+            shown = ProjectUtil.toScreen(x, y, z, tickDelta, scratchScreenCenter)
+                    && ProjectUtil.isOnScreen(scratchScreenCenter) && !isOccludedByWall(mc, candidate);
         }
 
-        boolean hasTarget = renderTarget != null && renderTarget.isAlive();
-
-        boolean isWorldMode = mode.is("В мире");
-        if (hasTarget && isWorldMode && renderTarget != mc.player) {
-            if (isOccludedByWall(mc, renderTarget)) {
-                hasTarget = false;
-            }
-        }
-
-        if (hasTarget) {
+        if (shown) {
             animAlpha = Math.min(1.0f, animAlpha + dt * 7.0f);
             popSpring.setTarget(1.0f);
+            if (presentedTarget != candidate || candidate instanceof PlayerEntity) {
+                presentedPortrait = TargetPortrait.of(candidate);
+            }
+            presentedTarget = candidate;
         } else {
-            animAlpha = Math.max(0.0f, animAlpha - dt * 6.0f);
+            animAlpha = Math.max(0.0f, animAlpha - dt * 4.3f);
             popSpring.setTarget(0.0f);
         }
 
         popSpring.update(dt);
         float springProgress = popSpring.get();
-
-        if ((animAlpha <= 0.01f && springProgress <= 0.01f) || renderTarget == null) {
+        if (animAlpha <= 0.01f || presentedTarget == null) {
+            if (!shown) {
+                presentedTarget = null;
+                presentedPortrait = null;
+            }
             return;
         }
+        LivingEntity renderTarget = presentedTarget;
 
         float maxHealth = Math.max(1.0f, renderTarget.getMaxHealth());
         float actualHealth = Math.clamp(renderTarget.getHealth(), 0.0f, maxHealth);
@@ -246,14 +268,17 @@ public class TargetHUD extends Module {
         float cardW = splitStyle ? 153.0f : 134.0f;
         float cardH = splitStyle ? 34.0f : 44.0f;
         float cardRadius = splitStyle ? 7.5f : 12.0f;
-        float scale = hudScale.getValueFloat();
-        float springPopScale = 0.90f + 0.10f * springProgress;
-        scale *= springPopScale;
+        float baseScale = shown ? hudScale.getValueFloat() : presentedBaseScale;
+        float popAmount = splitStyle ? 0.17f : 0.10f;
+        float scale = baseScale * (1.0f - popAmount + popAmount * springProgress);
 
         float cardX;
         float cardY;
 
-        if (isWorldMode && renderTarget != mc.player && !inGui) {
+        if (!shown) {
+            cardX = lastRenderX + (lastRenderW - cardW * scale) * 0.5f;
+            cardY = lastRenderY + (lastRenderH - cardH * scale) * 0.5f;
+        } else if (anchored) {
             double tx = MathHelper.lerp(tickDelta, renderTarget.lastRenderX, renderTarget.getX());
             double ty = MathHelper.lerp(tickDelta, renderTarget.lastRenderY, renderTarget.getY());
             double tz = MathHelper.lerp(tickDelta, renderTarget.lastRenderZ, renderTarget.getZ());
@@ -289,9 +314,6 @@ public class TargetHUD extends Module {
             double rightX = tx + rx * sideDist;
             double rightZ = tz + rz * sideDist;
 
-            boolean hasCenter = ProjectUtil.toScreen(tx, centerY, tz, tickDelta, scratchScreenCenter);
-            if (!hasCenter || !ProjectUtil.isOnScreen(scratchScreenCenter)) return;
-
             ProjectUtil.toScreen(leftX, centerY, leftZ, tickDelta, scratchScreenLeft);
             ProjectUtil.toScreen(rightX, centerY, rightZ, tickDelta, scratchScreenRight);
 
@@ -301,6 +323,7 @@ public class TargetHUD extends Module {
                 distScale = (float) Math.clamp(Math.pow(4.0 / dist, 0.60), 0.38, 1.0);
             }
             scale *= distScale;
+            baseScale *= distScale;
 
             float leftEdgeX = (scratchScreenLeft.x != Float.MAX_VALUE) ? scratchScreenLeft.x : (scratchScreenCenter.x - 25.0f);
             float rightEdgeX = (scratchScreenRight.x != Float.MAX_VALUE) ? scratchScreenRight.x : (scratchScreenCenter.x + 25.0f);
@@ -376,6 +399,7 @@ public class TargetHUD extends Module {
             cardY = animatedScreenY;
         }
 
+        if (shown) presentedBaseScale = baseScale;
         this.lastRenderX = cardX;
         this.lastRenderY = cardY;
         this.lastRenderW = cardW * scale;
@@ -492,25 +516,16 @@ public class TargetHUD extends Module {
         }
         Draw2DProcessor.INSTANCE.drawRect(mat, headX, headY, headSize, headSize, headRadius, headBgColor);
 
-        Identifier skinTex = getTargetSkin(target);
-        if (skinTex != null) {
-            if (smoothEatProgress > 0.01f) {
-                renderBlurredHead(mat, skinTex, target, headX, headY, headSize, headRadius, alpha, smoothEatProgress);
-            } else {
-                Draw2DProcessor.INSTANCE.a(mat, skinTex, target, headX, headY, headSize, headSize, headRadius, alpha);
-            }
-        } else if (smoothEatProgress > 0.01f) {
-            int frostDark = ColorUtil.rgba(12, 12, 18, (int) (185 * smoothEatProgress * alpha));
-            Draw2DProcessor.INSTANCE.drawRect(mat, headX, headY, headSize, headSize, headRadius, frostDark);
-            int accentBorder = ColorUtil.withAlpha(Theme.getAccent(), (int) (160 * smoothEatProgress * alpha));
-            Draw2DProcessor.INSTANCE.drawOutline(mat, headX, headY, headSize, headSize, headRadius, 1.0f, accentBorder);
+        if (smoothEatProgress > 0.01f) {
+            renderBlurredHead(mat, presentedPortrait, target, headX, headY, headSize, headRadius, alpha, smoothEatProgress);
+        } else {
+            presentedPortrait.draw(mat, target, headX, headY, headSize, headRadius, alpha);
         }
-
 
         if (smoothEatProgress > 0.01f && !lastEatStack.isEmpty()) {
             DrawBatcher.flushPending();
 
-            float itemScale = 0.82f * (0.85f + 0.15f * smoothEatProgress);
+            float itemScale = 0.82f * (0.85f + 0.15f * smoothEatProgress) * alpha;
             float itemCx = headX + headSize * 0.5f;
             float itemCy = headY + 8.5f;
 
@@ -644,7 +659,7 @@ public class TargetHUD extends Module {
             float slotX = textX + i * (slotW + slotGap) + (i == 4 ? (slotSep - slotGap) : 0.0f);
             float itemCx = slotX + slotW * 0.5f;
             float itemCy = equipY + 6.0f;
-            float itemScale = 0.60f;
+            float itemScale = 0.60f * alpha;
 
             context.getMatrices().pushMatrix();
             context.getMatrices().translate(itemCx, itemCy);
@@ -847,17 +862,15 @@ public class TargetHUD extends Module {
         }
         Draw2DProcessor.INSTANCE.drawRect(mat, headX, headY, headSize, headSize, headRadius, headBgColor);
 
-        Identifier skinTex = getTargetSkin(target);
-        if (skinTex != null) {
-            if (smoothEatProgress > 0.01f) {
-                renderBlurredHead(mat, skinTex, target, headX, headY, headSize, headRadius, alpha, smoothEatProgress);
-            } else {
-                Draw2DProcessor.INSTANCE.a(mat, skinTex, target, headX, headY, headSize, headSize, headRadius, alpha);
-            }
+        if (smoothEatProgress > 0.01f) {
+            renderBlurredHead(mat, presentedPortrait, target, headX, headY, headSize, headRadius, alpha, smoothEatProgress);
+        } else {
+            presentedPortrait.draw(mat, target, headX, headY, headSize, headRadius, alpha);
         }
+
         if (smoothEatProgress > 0.01f && !lastEatStack.isEmpty()) {
             DrawBatcher.flushPending();
-            float itemScale = 0.78f * (0.85f + 0.15f * smoothEatProgress);
+            float itemScale = 0.78f * (0.85f + 0.15f * smoothEatProgress) * alpha;
             float itemCx = headX + headSize * 0.5f;
             float itemCy = headY + 8.5f;
             context.getMatrices().pushMatrix();
@@ -1027,7 +1040,7 @@ public class TargetHUD extends Module {
             float slotX = computeSplitSlotX(infoX + padX, i, slotSize, armorGap, groupGap);
             float itemCx = slotX + slotSize * 0.5f;
             float itemCy = rowY + slotSize * 0.5f - 0.3f;
-            float itemScale = 0.62f;
+            float itemScale = 0.62f * alpha;
 
             context.getMatrices().pushMatrix();
             context.getMatrices().translate(itemCx, itemCy);
@@ -1198,23 +1211,6 @@ public class TargetHUD extends Module {
     }
 
 
-
-    private Identifier getTargetSkin(LivingEntity entity) {
-        MinecraftClient mc = MinecraftClient.getInstance();
-        if (mc.getNetworkHandler() != null && entity instanceof PlayerEntity player) {
-            var entry = mc.getNetworkHandler().getPlayerListEntry(player.getUuid());
-            if (entry != null && entry.getSkinTextures() != null && entry.getSkinTextures().body() != null) {
-                return entry.getSkinTextures().body().texturePath();
-            }
-        }
-        if (mc.player != null && mc.getNetworkHandler() != null) {
-            var entry = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
-            if (entry != null && entry.getSkinTextures() != null && entry.getSkinTextures().body() != null) {
-                return entry.getSkinTextures().body().texturePath();
-            }
-        }
-        return Identifier.of("minecraft", "textures/entity/player/wide/steve.png");
-    }
 
     private void updateTargetAcquisition(MinecraftClient mc, float dt) {
         LivingEntity found = findHoveredTarget(mc);
@@ -1407,9 +1403,8 @@ public class TargetHUD extends Module {
         }
     }
 
-    private void renderBlurredHead(Matrix3x2f mat, Identifier skin, LivingEntity target,
+    private void renderBlurredHead(Matrix3x2f mat, TargetPortrait portrait, LivingEntity target,
                                    float x, float y, float size, float radius, float alpha, float blurFactor) {
-        if (skin == null) return;
         float blurSpread = blurFactor * 1.8f;
         float baseAlpha = alpha * (1.0f - blurFactor * 0.35f);
 
@@ -1426,7 +1421,7 @@ public class TargetHUD extends Module {
         };
 
         for (float[] s : samples) {
-            Draw2DProcessor.INSTANCE.a(mat, skin, target, x + s[0], y + s[1], size, size, radius, baseAlpha * (s[2] / 0.28f));
+            portrait.draw(mat, target, x + s[0], y + s[1], size, radius, baseAlpha * (s[2] / 0.28f));
         }
 
         int frostDark = ColorUtil.rgba(12, 12, 18, (int) (185 * blurFactor * alpha));

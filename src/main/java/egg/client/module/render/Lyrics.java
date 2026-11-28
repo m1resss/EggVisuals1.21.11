@@ -6,19 +6,24 @@ import egg.client.module.Module;
 import egg.client.module.setting.BooleanSetting;
 import egg.client.module.setting.ModeSetting;
 import egg.client.module.setting.SliderSetting;
+import egg.client.render.msdf.Fonts;
 import egg.client.render.world.WorldLyricsRenderer;
 import egg.client.ui.theme.Theme;
+import egg.client.util.ColorUtil;
 import egg.client.util.LyricLine;
 import egg.client.util.LyricsFetcher;
 import egg.client.util.MediaTracker;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.Camera;
+import net.minecraft.util.math.MathHelper;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 public class Lyrics extends Module {
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     private static final long DEMO_LENGTH_MS = 24_000L;
     private static final List<LyricLine> DEMO = List.of(
             new LyricLine(0L, "whats wrong im sick"),
@@ -36,6 +41,7 @@ public class Lyrics extends Module {
     private final SliderSetting lifetime = new SliderSetting("Время жизни", 6.0, 2.0, 14.0, 0.5, "Сколько секунд держать строку во время паузы в тексте");
     private final ModeSetting colorStyle = new ModeSetting("Цвет текста", "Лавандовый", "Оттенок букв и свечения", "Белый", "Лавандовый", "Коралловый", "Тема");
     private final SliderSetting glow = new SliderSetting("Свечение", 75.0, 0.0, 100.0, 1.0, "Яркость свечения букв в процентах");
+    private final BooleanSetting showInMenu = new BooleanSetting("В главном меню", true, "Показывать текущую строку песни в меню Minecraft");
     private final BooleanSetting demoMode = new BooleanSetting("Демо режим", false, "Показать тестовые строки");
     private final WorldLyricsRenderer renderer = new WorldLyricsRenderer();
 
@@ -49,7 +55,7 @@ public class Lyrics extends Module {
 
     public Lyrics() {
         super("Lyrics", "Показывает фразы из песни в мире", Category.ESP);
-        addSettings(words, size, distance, colorStyle, glow, lifetime, demoMode);
+        addSettings(words, size, distance, colorStyle, glow, lifetime, showInMenu, demoMode);
     }
 
     @Override
@@ -60,37 +66,57 @@ public class Lyrics extends Module {
     }
 
     public void renderWorld(Camera camera) {
+        Caption caption = currentCaption();
+        renderer.render(camera, caption.line, caption.elapsed, caption.duration, new WorldLyricsRenderer.Style(
+                (int) words.get(), distance.getValueFloat(), size.getValueFloat(), textColor(), glow.getValueFloat() / 100f));
+    }
+
+    public void renderMenu(float centerX, float centerY, float maxWidth, float menuAlpha) {
+        if (!isEnabled() || !showInMenu.isEnabled() || menuAlpha <= 0.01f || maxWidth <= 0f) return;
+        Caption caption = currentCaption();
+        if (caption.line == null) return;
+        float phase = Math.min(caption.elapsed, caption.duration - caption.elapsed);
+        float alpha = menuAlpha * MathHelper.clamp(phase / 220f, 0.0f, 1.0f);
+        if (alpha <= 0.01f) return;
+
+        String text = WHITESPACE.matcher(caption.line.text().strip()).replaceAll(" ");
+        float naturalWidth = Fonts.sfRegular.a(text, 10f);
+        float fontSize = 10f * Math.min(1f, maxWidth / Math.max(1f, naturalWidth));
+        float x = centerX - Fonts.sfRegular.a(text, fontSize) * 0.5f;
+        float y = Fonts.sfRegular.a(fontSize, centerY);
+        Fonts.sfRegular.a(null, text, x, y, fontSize, ColorUtil.withAlphaFloat(textColor(), alpha));
+    }
+
+    private Caption currentCaption() {
         if (demoMode.isEnabled() && !demoPlaying) {
             startDemo();
         } else if (!demoMode.isEnabled() && demoPlaying) {
             stopPlayback();
         }
-
         long position = currentPosition();
         int index = findLine(position);
-        LyricLine line = null;
-        long duration = 0L;
-        long elapsed = 0L;
-        if (index >= 0) {
-            LyricLine current = activeLyrics.get(index);
-            duration = (long) (lifetime.get() * 1000);
-            if (index + 1 < activeLyrics.size()) {
-                duration = Math.min(duration, activeLyrics.get(index + 1).timeMs() - current.timeMs());
-            }
-            elapsed = position - current.timeMs();
-            if (elapsed < duration && !current.text().isBlank()) {
-                line = current;
-            }
-        }
+        if (index < 0) return Caption.EMPTY;
 
-        int textColor = switch (colorStyle.get()) {
+        LyricLine line = activeLyrics.get(index);
+        long duration = (long) (lifetime.get() * 1000);
+        if (index + 1 < activeLyrics.size()) {
+            duration = Math.min(duration, activeLyrics.get(index + 1).timeMs() - line.timeMs());
+        }
+        long elapsed = position - line.timeMs();
+        return elapsed < duration && !line.text().isBlank() ? new Caption(line, elapsed, duration) : Caption.EMPTY;
+    }
+
+    private int textColor() {
+        return switch (colorStyle.get()) {
             case "Коралловый" -> 0xFFFF736F;
             case "Тема" -> Theme.getAccent() | 0xFF000000;
             case "Белый" -> 0xFFCAD6E7;
             default -> 0xFFB178FF;
         };
-        renderer.render(camera, line, elapsed, duration, new WorldLyricsRenderer.Style(
-                (int) words.get(), distance.getValueFloat(), size.getValueFloat(), textColor, glow.getValueFloat() / 100f));
+    }
+
+    private record Caption(LyricLine line, long elapsed, long duration) {
+        private static final Caption EMPTY = new Caption(null, 0L, 0L);
     }
 
     private long currentPosition() {

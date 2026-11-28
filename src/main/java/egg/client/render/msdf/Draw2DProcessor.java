@@ -8,6 +8,7 @@ import com.mojang.blaze3d.textures.GpuTextureView;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.math.MathHelper;
 import org.joml.Matrix3x2f;
 import org.joml.Vector4f;
 
@@ -136,20 +137,21 @@ public class Draw2DProcessor {
     }
 
     public void a(Matrix3x2f matrices, Identifier skin, LivingEntity target, float x, float y, float width, float height, float radius, float alpha) {
-        if (skin == null) return;
-        int r = 255, g = 255, b = 255;
-        if (target != null && target.hurtTime > 0) {
-            float factor = Math.min(1.0f, target.hurtTime / 10.0f);
-            g = (int) (255 * (1.0f - factor * 0.75f));
-            b = (int) (255 * (1.0f - factor * 0.75f));
-        }
-        int color = ColorUtil.a(r, g, b, (int) (alpha * 255.0f));
+        drawTargetFace(matrices, skin, target, x, y, width, height, radius, alpha, 0.125f, 0.125f, 0.25f, 0.25f);
+    }
+
+    public void drawTargetFace(Matrix3x2f matrices, Identifier texture, LivingEntity target, float x, float y,
+                               float width, float height, float radius, float alpha, float u0, float v0, float u1, float v1) {
+        if (texture == null) return;
+        float hurt = target == null ? 0.0f : MathHelper.clamp(target.hurtTime / 10.0f, 0.0f, 1.0f);
+        int tint = (int) (255 * (1.0f - hurt * 0.75f));
+        int color = ColorUtil.a(255, tint, tint, (int) (alpha * 255.0f));
         if (matrices == null) {
-            this.texturePipeline.drawTexture(skin, x, y, width, height, 0.125f, 0.125f, 0.25f, 0.25f, color, radius, 0.5f);
+            this.texturePipeline.drawTexture(texture, x, y, width, height, u0, v0, u1, v1, color, radius, 0.5f);
             return;
         }
         float[] t = transformRect(matrices, x, y, width, height, radius);
-        this.texturePipeline.drawTexture(skin, t[0], t[1], t[2], t[3], 0.125f, 0.125f, 0.25f, 0.25f, color, t[4], 0.5f);
+        this.texturePipeline.drawTexture(texture, t[0], t[1], t[2], t[3], u0, v0, u1, v1, color, t[4], 0.5f);
     }
 
     public void a(Matrix3x2f matrices, float x, float y, float width, float height, float radius, int topLeftColor, int topRightColor, int bottomLeftColor, int bottomRightColor) {
