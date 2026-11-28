@@ -6,6 +6,7 @@ import egg.client.module.setting.BooleanSetting;
 import egg.client.module.setting.ColorSetting;
 import egg.client.module.setting.ModeSetting;
 import egg.client.module.setting.SliderSetting;
+import egg.client.render.world.HandFrostRenderer;
 import egg.client.render.world.WeatherProfile;
 import egg.client.render.world.WorldWeatherParticles;
 import net.minecraft.client.MinecraftClient;
@@ -33,6 +34,7 @@ public final class WorldTweaks extends Module {
     private final SliderSetting wind = new SliderSetting("Ветер (%)", 100, 0, 250, 10, "");
     private final BooleanSetting storm = new BooleanSetting("Гроза", true, "");
     private final SliderSetting snowDepth = new SliderSetting("Глубина снега (%)", 100, 20, 250, 5, "");
+    private final BooleanSetting itemFrost = new BooleanSetting("Иней на предметах", true, "Постепенный иней на предметах в руках в зимнюю погоду");
     private final SliderSetting fogRange = new SliderSetting("Видимость в тумане", 40, 12, 160, 4, "");
     private final SliderSetting mist = new SliderSetting("Дымка у земли (%)", 100, 0, 200, 5, "");
     private final SliderSetting haze = new SliderSetting("Мгла у горизонта (%)", 100, 0, 200, 5, "");
@@ -49,6 +51,7 @@ public final class WorldTweaks extends Module {
     private final SliderSetting fogDistance = new SliderSetting("Дистанция тумана", 80, 10, 255, 5, "");
 
     private final WorldWeatherParticles particles = new WorldWeatherParticles();
+    private final HandFrostRenderer handFrost = new HandFrostRenderer();
     private ClientWorld lastWorld;
     private volatile boolean frozenFoliage;
     private boolean foliageAtReload;
@@ -74,6 +77,7 @@ public final class WorldTweaks extends Module {
                 wind.setVisible(() -> weatherPage() && !weather.is("Туман")),
                 storm.setVisible(() -> weatherPage() && weather.is("Дождь")),
                 snowDepth.setVisible(() -> weatherPage() && weather.is("Снег")),
+                itemFrost.setVisible(() -> weatherPage() && weather.is("Снег")),
                 fogRange.setVisible(this::fogPage), mist.setVisible(this::fogPage), haze.setVisible(this::fogPage),
                 reflection.setVisible(this::weatherPage), light.setVisible(this::worldPage),
                 brightness.setVisible(() -> worldPage() && light.get()), grade.setVisible(this::worldPage),
@@ -111,6 +115,8 @@ public final class WorldTweaks extends Module {
     public float clock() { return (System.currentTimeMillis() - started) / 1000f; }
     public float snowDepth() { return percent(snowDepth); }
     public float wetness() { return wetness; }
+    public float handFrost(float tickDelta) { return handFrost.frost(tickDelta); }
+    public float handWarmth(float tickDelta) { return handFrost.warmth(tickDelta); }
     public float gamma() { return isEnabled() && light.get() ? (float) brightness.get() * 10 : 0; }
     public float brightness() { return isEnabled() && light.get() ? 0.7f + (float) brightness.get() * 0.55f : 1; }
     public float saturation() { return isEnabled() && grade.get() ? (float) saturation.get() : 1; }
@@ -146,6 +152,8 @@ public final class WorldTweaks extends Module {
             wetness = 0;
             wetnessTick = nextFlash = flashTime = 0;
             particles.reset();
+            handFrost.reset();
+            if (mc.world == null) HandFrostRenderer.clearGpu();
         }
 
         long now = System.currentTimeMillis();
@@ -176,6 +184,7 @@ public final class WorldTweaks extends Module {
             if (active || frame.amount() > 0) updateLightning(now, frame.thunder());
             particles.tickRainAudio(mc, active ? frame.rain() : 0, now);
         }
+        handFrost.tick(mc, isEnabled() && itemFrost.get(), active && profile == WeatherProfile.SNOW && frame.frost() > 0.25f, frame.snow());
     }
 
     private Frame makeFrame(WeatherProfile profile) {

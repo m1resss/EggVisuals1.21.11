@@ -576,4 +576,21 @@ public final class Pipelines {
             .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, DrawMode.QUADS)
             .build()
     );
+
+    public static final RenderPipeline HAND_FROST = register(
+        RenderPipeline.builder()
+            .withLocation(Identifier.of(EggClient.MOD_ID, "pipeline/hand_frost"))
+            .withVertexShader(Identifier.of(EggClient.MOD_ID, "core/world/ice_freeze"))
+            .withFragmentShader(Identifier.of(EggClient.MOD_ID, "core/world/hand_frost"))
+            .withSampler("Sampler0")
+            .withSampler("Sampler1")
+            .withSampler("Sampler2")
+            .withUniform("HandFrostUniforms", UniformType.UNIFORM_BUFFER)
+            .withBlend(BlendFunction.TRANSLUCENT)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withCull(false)
+            .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, DrawMode.QUADS)
+            .build()
+    );
 }

@@ -1,5 +1,7 @@
 package egg.client.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 
 import egg.client.command.waypoint.WaypointManager;
@@ -14,10 +16,15 @@ import egg.client.render.GuiOverlays;
 import egg.client.render.msdf.Draw2DProcessor;
 import egg.client.render.msdf.ScissorUtil;
 import egg.client.render.msdf.pipeline.DrawBatcher;
+import egg.client.render.world.HandFrostRenderer;
 
 import net.minecraft.client.MinecraftClient;
 
 import net.minecraft.client.gui.DrawContext;
+
+import net.minecraft.client.network.ClientPlayerEntity;
+
+import net.minecraft.client.render.BufferBuilderStorage;
 
 import net.minecraft.client.render.Camera;
 
@@ -25,9 +32,17 @@ import net.minecraft.client.render.GameRenderer;
 
 import net.minecraft.client.render.RenderTickCounter;
 
+import net.minecraft.client.render.command.OrderedRenderCommandQueue;
+
+import net.minecraft.client.render.command.RenderDispatcher;
+
+import net.minecraft.client.render.item.HeldItemRenderer;
+
 import net.minecraft.client.util.math.MatrixStack;
 
 import org.joml.Matrix4f;
+
+import org.spongepowered.asm.mixin.Final;
 
 import org.spongepowered.asm.mixin.Mixin;
 
@@ -46,6 +61,22 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(GameRenderer.class)
 
 public abstract class GameRendererMixin {
+
+    @Shadow
+    @Final
+    private MinecraftClient client;
+
+    @Shadow
+    @Final
+    private BufferBuilderStorage buffers;
+
+    @Shadow
+    @Final
+    private RenderDispatcher entityRenderDispatcher;
+
+    @Shadow
+    @Final
+    private Camera camera;
 
     @Shadow
 
@@ -234,6 +265,43 @@ public abstract class GameRendererMixin {
     private Matrix4f egg$motionBlurProjection(Matrix4f matrix4f) {
         egg.client.render.MotionBlurRenderer.INSTANCE.setProjection(matrix4f);
         return matrix4f;
+    }
+
+    @WrapOperation(
+            method = "renderHand",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/render/item/HeldItemRenderer;renderItem(FLnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/command/OrderedRenderCommandQueue;Lnet/minecraft/client/network/ClientPlayerEntity;I)V"
+            )
+    )
+    private void egg$renderHandWithFrost(HeldItemRenderer renderer, float tickProgress, MatrixStack matrices,
+                                         OrderedRenderCommandQueue queue, ClientPlayerEntity player, int light,
+                                         Operation<Void> original) {
+        WorldTweaks tweaks = WorldTweaks.getInstance();
+        float frost = tweaks != null ? tweaks.handFrost(tickProgress) : 0.0f;
+        if (!HandFrostRenderer.canApply(this.client, frost)) {
+            original.call(renderer, tickProgress, matrices, queue, player, light);
+            return;
+        }
+        HandFrostRenderer.beginHandCapture();
+        try {
+            original.call(renderer, tickProgress, matrices, queue, player, light);
+        } finally {
+            HandFrostRenderer.endHandCapture();
+        }
+        this.entityRenderDispatcher.render();
+        this.buffers.getEntityVertexConsumers().draw();
+        float handFov = this.getFov(this.camera, tickProgress, false);
+        HandFrostRenderer.applyFrost(
+                this.client,
+                this.camera,
+                this.entityRenderDispatcher,
+                this.buffers.getEntityVertexConsumers(),
+                handFov,
+                frost,
+                tweaks.handWarmth(tickProgress),
+                tweaks.clock()
+        );
     }
 
     @Inject(
