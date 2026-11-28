@@ -370,23 +370,23 @@ public class ClickGuiScreen extends Screen {
             if (!c.getSection().equals(lastSec)) {
                 lastSec = c.getSection();
                 if (curY > startY + 2.0f) {
-                    curY += MathHelper.lerp(cp, 8.0f, 2.0f);
+                    curY += MathHelper.lerp(cp, 5.0f, 2.0f);
                 }
-                curY += MathHelper.lerp(cp, 13.0f, 4.0f);
+                curY += MathHelper.lerp(cp, 11.5f, 4.0f);
             }
             if (c == cat) {
                 catY = curY;
                 break;
             }
-            curY += 25.0f;
+            curY += 22.0f;
         }
         if (catY >= 0.0f) {
             float bottomBound = getGuiBaseHeight() - SIDEBAR_FOOTER_HEIGHT - 4.0f;
             float topBound = startY;
             if (catY - sidebarTargetScroll < topBound) {
                 sidebarTargetScroll = Math.max(0.0f, catY - topBound);
-            } else if (catY + 22.0f - sidebarTargetScroll > bottomBound) {
-                sidebarTargetScroll = Math.max(0.0f, catY + 22.0f - bottomBound);
+            } else if (catY + 20.0f - sidebarTargetScroll > bottomBound) {
+                sidebarTargetScroll = Math.max(0.0f, catY + 20.0f - bottomBound);
             }
         }
     }
@@ -799,12 +799,12 @@ public class ClickGuiScreen extends Screen {
     }
 
     private static float sidebarContentHeight(float collapse) {
-        float height = 5.0f + Category.values().length * 25.0f;
+        float height = 5.0f + Category.values().length * 22.0f;
         String lastSection = "";
         for (Category category : Category.values()) {
             if (category.getSection().equals(lastSection)) continue;
-            if (!lastSection.isEmpty()) height += MathHelper.lerp(collapse, 8.0f, 2.0f);
-            height += MathHelper.lerp(collapse, 13.0f, 4.0f);
+            if (!lastSection.isEmpty()) height += MathHelper.lerp(collapse, 5.0f, 2.0f);
+            height += MathHelper.lerp(collapse, 11.5f, 4.0f);
             lastSection = category.getSection();
         }
         return height;
@@ -866,7 +866,7 @@ public class ClickGuiScreen extends Screen {
         float itemY = startItemY - sidebarScrollOffset;
         float itemPad = MathHelper.lerp(collapseProgress, 8.0f, 4.0f);
         float itemW = width - (itemPad * 2.0f);
-        float itemH = 22.0f;
+        float itemH = 20.0f;
 
         boolean isSearchOpen = collapseProgress < 0.2f && searchFocused && !searchQuery.trim().isEmpty() && selectedSearchModule == null;
         float listAlpha = isSearchOpen ? alpha * 0.35f : alpha;
@@ -889,13 +889,13 @@ public class ClickGuiScreen extends Screen {
             if (!cat.getSection().equals(lastSection)) {
                 lastSection = cat.getSection();
                 if (itemY > startItemY - sidebarScrollOffset + 2.0f) {
-                    itemY += MathHelper.lerp(collapseProgress, 8.0f, 2.0f);
+                    itemY += MathHelper.lerp(collapseProgress, 5.0f, 2.0f);
                 }
                 float secAlpha = Math.max(0.0f, 1.0f - collapseProgress * 2.0f) * listAlpha;
                 if (secAlpha > 0.01f && !FpsBenchmark.overrideNoText) {
                     ClientFont.draw(context, lastSection, x + 14.0f, itemY, ClientFont.SF_MEDIUM, ColorUtil.withAlphaFloat(Theme.TEXT_DIM, secAlpha));
                 }
-                itemY += MathHelper.lerp(collapseProgress, 13.0f, 4.0f);
+                itemY += MathHelper.lerp(collapseProgress, 11.5f, 4.0f);
             }
 
             float catWaveY = 0.0f;
@@ -945,7 +945,7 @@ public class ClickGuiScreen extends Screen {
                 ClientFont.draw(context, cat.getName(), textX, textY, isSelected ? ClientFont.SF_MEDIUM : ClientFont.SF_REGULAR, labelCol);
             }
 
-            itemY += itemH + 3.0f;
+            itemY += itemH + 2.0f;
         }
 
         disableGuiScissor(context);
@@ -3136,7 +3136,7 @@ MODULE_KEYWORDS.put("CustomHitbox", new String[]{"хитбокс", "хитбок
         float listStartY = sidebarListTop(gy, collapseProgress);
         if (mouseX >= gx && mouseX <= gx + sidebarWidth && mouseY >= listStartY
                 && mouseY < gy + guiHeight - SIDEBAR_FOOTER_HEIGHT) {
-            float itemH = 22.0f;
+            float itemH = 20.0f;
             float startItemY = listStartY + 4.0f;
             float itemY = startItemY - sidebarScrollOffset;
 
@@ -3145,9 +3145,9 @@ MODULE_KEYWORDS.put("CustomHitbox", new String[]{"хитбокс", "хитбок
                 if (!cat.getSection().equals(lastSec)) {
                     lastSec = cat.getSection();
                     if (itemY > startItemY - sidebarScrollOffset + 2.0f) {
-                        itemY += MathHelper.lerp(collapseProgress, 8.0f, 2.0f);
+                        itemY += MathHelper.lerp(collapseProgress, 5.0f, 2.0f);
                     }
-                    itemY += MathHelper.lerp(collapseProgress, 13.0f, 4.0f);
+                    itemY += MathHelper.lerp(collapseProgress, 11.5f, 4.0f);
                 }
 
                 if (mouseX >= gx && mouseX <= (gx + sidebarWidth) &&
@@ -3173,7 +3173,7 @@ MODULE_KEYWORDS.put("CustomHitbox", new String[]{"хитбокс", "хитбок
                     }
                     return true;
                 }
-                itemY += itemH + 3.0f;
+                itemY += itemH + 2.0f;
             }
         }
 

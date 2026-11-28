@@ -6,7 +6,8 @@ import egg.client.module.Category;
 import egg.client.render.GuiOverlays;
 import egg.client.render.IconRenderer;
 import egg.client.render.Render2D;
-import egg.client.render.font.ClientFont;
+import egg.client.render.msdf.Font;
+import egg.client.render.msdf.Fonts;
 import egg.client.ui.theme.FrostedSurface;
 import egg.client.ui.theme.Theme;
 import egg.client.util.ColorUtil;
@@ -14,6 +15,7 @@ import egg.client.util.GuiSoundManager;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.util.Identifier;
+import org.joml.Matrix3x2f;
 import org.lwjgl.glfw.GLFW;
 
 import java.text.SimpleDateFormat;
@@ -28,10 +30,10 @@ public class ConfigsPanel {
     private static final Identifier ICON_EDIT = Identifier.of("egg", "textures/icons/gui_edit.png");
     private static final Identifier ICON_TRASH = Identifier.of("egg", "textures/icons/gui_trash.png");
 
-    private static final float BOTTOM_H = 22.0f;
+    private static final float BOTTOM_H = 24.0f;
     private static final float BOTTOM_GAP = 8.0f;
-    private static final float ROW_H = 31.0f;
-    private static final float ROW_GAP = 4.5f;
+    private static final float ROW_H = 34.0f;
+    private static final float ROW_GAP = 5.0f;
     private static final SimpleDateFormat DATE_FMT = new SimpleDateFormat("dd.MM HH:mm");
 
     private static List<ConfigMeta> cachedConfigs = Collections.emptyList();
@@ -69,6 +71,7 @@ public class ConfigsPanel {
 
     private record Layout(
             Bounds card,
+            float headerCenterY,
             Bounds refreshBtn,
             Bounds folderBtn,
             Bounds list,
@@ -121,27 +124,29 @@ public class ConfigsPanel {
         FrostedSurface.draw(context, card.x, card.y, card.w, card.h, 8.0f,
                 Theme.getCardBg(), alpha, 0.61f, blurred);
 
-        IconRenderer.drawCategoryIcon(context, Category.CONFIGS, card.x + 10.0f, card.y + 8.5f, 9.5f,
+        float hcy = layout.headerCenterY;
+        IconRenderer.drawCategoryIcon(context, Category.CONFIGS, card.x + 11.0f, hcy - 5.0f, 10.0f,
                 ColorUtil.withAlphaFloat(Theme.TEXT_TITLE, alpha));
         String title = "Локальные конфиги";
-        ClientFont.drawScaled(context, title, card.x + 23.0f, card.y + 9.0f, 0.94f, ClientFont.SF_MEDIUM,
+        drawTextLeft(context, Fonts.b, title, card.x + 25.0f, hcy, 10.0f,
                 ColorUtil.withAlphaFloat(Theme.TEXT_TITLE, alpha));
 
-        float afterTitleX = card.x + 23.0f + ClientFont.getWidth(title, ClientFont.SF_MEDIUM) * 0.94f + 8.0f;
+        float afterTitleX = card.x + 25.0f + Fonts.b.a(title, 10.0f) + 8.0f;
         long now = System.currentTimeMillis();
-        if (!statusText.isEmpty() && now < statusUntilMs && afterTitleX + 60.0f < layout.refreshBtn.x) {
+        String countLabel = formatConfigsCount(configs.size());
+        float cw = Fonts.sfRegular.a(countLabel, 8.4f);
+        float countX = layout.refreshBtn.x - 8.0f - cw;
+
+        if (!statusText.isEmpty() && now < statusUntilMs && afterTitleX + 40.0f < countX) {
             float fade = Math.min(1.0f, (statusUntilMs - now) / 350.0f);
             int stCol = statusError ? 0xFFFF8890 : 0xFF7BE3A8;
-            String trimmedStatus = trimText(statusText, ClientFont.SF_REGULAR, 0.76f,
-                    layout.refreshBtn.x - afterTitleX - 10.0f);
-            ClientFont.drawScaled(context, trimmedStatus, afterTitleX, card.y + 10.2f, 0.76f, ClientFont.SF_REGULAR,
+            String trimmedStatus = trimText(statusText, Fonts.sfRegular, 8.0f, countX - afterTitleX - 8.0f);
+            drawTextLeft(context, Fonts.sfRegular, trimmedStatus, afterTitleX, hcy, 8.0f,
                     ColorUtil.withAlphaFloat(stCol, alpha * fade));
         }
 
-        String countLabel = formatConfigsCount(configs.size());
-        float cw = ClientFont.getWidth(countLabel, ClientFont.SF_REGULAR) * 0.78f;
-        ClientFont.drawScaled(context, countLabel, layout.refreshBtn.x - 8.0f - cw, card.y + 10.0f, 0.78f,
-                ClientFont.SF_REGULAR, ColorUtil.withAlphaFloat(Theme.TEXT_MUTED, alpha));
+        drawTextLeft(context, Fonts.sfRegular, countLabel, countX, hcy, 8.4f,
+                ColorUtil.withAlphaFloat(Theme.TEXT_MUTED, alpha));
 
         renderHeaderIconBtn(context, layout.refreshBtn, ICON_REFRESH, "Обновить список", mouseX, mouseY, alpha);
         renderHeaderIconBtn(context, layout.folderBtn, ICON_FOLDER, "Открыть папку конфигов", mouseX, mouseY, alpha);
@@ -154,10 +159,10 @@ public class ConfigsPanel {
         scrollOffset = Math.clamp(scrollOffset, 0.0f, maxScroll);
 
         if (configs.isEmpty()) {
-            ClientFont.drawCenteredScaled(context, "Локальных конфигов пока нет", list.centerX(), list.centerY() - 5.0f,
-                    0.88f, ClientFont.SF_MEDIUM, ColorUtil.withAlphaFloat(Theme.TEXT_MUTED, alpha));
-            ClientFont.drawCenteredScaled(context, "Введите имя снизу и нажмите «Создать»", list.centerX(), list.centerY() + 8.0f,
-                    0.76f, ClientFont.SF_REGULAR, ColorUtil.withAlphaFloat(Theme.TEXT_DIM, alpha));
+            drawTextCentered(context, Fonts.b, "Локальных конфигов пока нет", list.centerX(), list.centerY() - 6.0f,
+                    9.5f, ColorUtil.withAlphaFloat(Theme.TEXT_MUTED, alpha));
+            drawTextCentered(context, Fonts.sfRegular, "Введите имя снизу и нажмите «Создать»", list.centerX(), list.centerY() + 8.0f,
+                    8.2f, ColorUtil.withAlphaFloat(Theme.TEXT_DIM, alpha));
             return;
         }
 
@@ -203,7 +208,7 @@ public class ConfigsPanel {
                 : ColorUtil.rgba(255, 255, 255, Math.round(20 * alpha));
         Render2D.drawRoundedRect(context, btn.x, btn.y, btn.w, btn.h, 4.5f, bg);
         Render2D.drawRoundedOutline(context, btn.x, btn.y, btn.w, btn.h, 4.5f, 0.7f, border);
-        IconRenderer.drawTextureCentered(context, icon, btn.centerX(), btn.centerY(), 8.5f,
+        IconRenderer.drawTextureCentered(context, icon, btn.centerX(), btn.centerY(), 9.0f,
                 ColorUtil.withAlphaFloat(hov ? Theme.TEXT_TITLE : Theme.TEXT_SUB, alpha));
         if (hov) {
             GuiOverlays.defer(context, () -> renderTooltip(context, tooltip, mouseX, mouseY, alpha));
@@ -231,46 +236,48 @@ public class ConfigsPanel {
         int iconCol = active
                 ? ColorUtil.withAlphaFloat(ColorUtil.interpolate(Theme.getAccent(), Theme.TEXT_TITLE, 0.25f), alpha)
                 : ColorUtil.withAlphaFloat(Theme.TEXT_MUTED, alpha);
-        IconRenderer.drawCategoryIcon(context, Category.CONFIGS, row.x + 8.5f, row.centerY() - 5.0f, 10.0f, iconCol);
+        IconRenderer.drawCategoryIcon(context, Category.CONFIGS, row.x + 9.0f, row.centerY() - 5.0f, 10.0f, iconCol);
 
-        float textX = row.x + 23.0f;
+        float textX = row.x + 25.0f;
         float maxTextW = Math.max(24.0f, rb.loadBtn.x - textX - 8.0f);
+        float nameCenterY = row.y + 11.2f;
+        float subCenterY = row.y + 23.2f;
 
         if (meta.name().equals(renamingConfig)) {
             String editStr = renameBuffer.toString();
-            String disp = trimText(editStr, ClientFont.SF_MEDIUM, 0.88f, maxTextW - 4.0f);
-            ClientFont.drawScaled(context, disp, textX, row.y + 5.0f, 0.88f, ClientFont.SF_MEDIUM,
+            String disp = trimText(editStr, Fonts.b, 9.5f, maxTextW - 4.0f);
+            drawTextLeft(context, Fonts.b, disp, textX, nameCenterY, 9.5f,
                     ColorUtil.withAlphaFloat(Theme.TEXT_TITLE, alpha));
             if (((System.currentTimeMillis() - lastCaretBlink) / 500L) % 2L == 0L) {
-                float cw = ClientFont.getWidth(disp, ClientFont.SF_MEDIUM) * 0.88f;
-                Render2D.drawRect(context, textX + cw + 0.8f, row.y + 5.5f, 0.85f, 9.5f,
+                float cw = Fonts.b.a(disp, 9.5f);
+                Render2D.drawRect(context, textX + cw + 1.0f, nameCenterY - 4.8f, 0.9f, 9.6f,
                         ColorUtil.withAlphaFloat(Theme.getAccent(), alpha));
             }
         } else {
-            float badgeReserve = active ? 46.0f : 0.0f;
-            String displayName = trimText(meta.name(), ClientFont.SF_MEDIUM, 0.88f, Math.max(20.0f, maxTextW - badgeReserve));
-            ClientFont.drawScaled(context, displayName, textX, row.y + 5.0f, 0.88f, ClientFont.SF_MEDIUM,
+            float badgeSize = 7.4f;
+            float badgeW = active ? Fonts.b.a("активен", badgeSize) + 9.0f : 0.0f;
+            float badgeReserve = active ? badgeW + 6.0f : 0.0f;
+            String displayName = trimText(meta.name(), Fonts.b, 9.5f, Math.max(20.0f, maxTextW - badgeReserve));
+            drawTextLeft(context, Fonts.b, displayName, textX, nameCenterY, 9.5f,
                     ColorUtil.withAlphaFloat(Theme.TEXT_TITLE, alpha));
             if (active) {
-                float nameW = ClientFont.getWidth(displayName, ClientFont.SF_MEDIUM) * 0.88f;
-                float bx = textX + nameW + 5.0f;
-                float by = row.y + 5.2f;
-                float bw = 38.0f;
-                float bh = 10.5f;
+                float nameW = Fonts.b.a(displayName, 9.5f);
+                float bx = textX + nameW + 6.0f;
+                float bh = 12.0f;
+                float by = nameCenterY - bh * 0.5f;
                 int pillBg = ColorUtil.withAlphaFloat(Theme.getAccent(), 0.22f * alpha);
-                int pillBrd = ColorUtil.withAlphaFloat(Theme.getAccent(), 0.45f * alpha);
-                Render2D.drawRoundedRect(context, bx, by, bw, bh, 3.5f, pillBg);
-                Render2D.drawRoundedOutline(context, bx, by, bw, bh, 3.5f, 0.6f, pillBrd);
-                ClientFont.drawCenteredScaled(context, "активен", bx + bw * 0.5f, by + bh * 0.5f, 0.66f,
-                        ClientFont.SF_MEDIUM, ColorUtil.withAlphaFloat(ColorUtil.interpolate(Theme.getAccent(), 0xFFFFFFFF, 0.55f), alpha));
+                int pillBrd = ColorUtil.withAlphaFloat(Theme.getAccent(), 0.46f * alpha);
+                Render2D.drawRoundedRect(context, bx, by, badgeW, bh, 3.5f, pillBg);
+                Render2D.drawRoundedOutline(context, bx, by, badgeW, bh, 3.5f, 0.65f, pillBrd);
+                drawTextCentered(context, Fonts.b, "активен", bx + badgeW * 0.5f, by + bh * 0.5f, badgeSize,
+                        ColorUtil.withAlphaFloat(ColorUtil.interpolate(Theme.getAccent(), 0xFFFFFFFF, 0.60f), alpha));
             }
         }
 
         String dateStr = meta.lastModifiedMillis() > 0L ? DATE_FMT.format(new Date(meta.lastModifiedMillis())) : "локальный";
         String subLabel = formatEnabledModules(meta.enabledModules()) + " · " + dateStr;
-        ClientFont.drawScaled(context, trimText(subLabel, ClientFont.SF_REGULAR, 0.74f, maxTextW),
-                textX, row.y + 16.5f, 0.74f, ClientFont.SF_REGULAR,
-                ColorUtil.withAlphaFloat(Theme.TEXT_MUTED, alpha));
+        drawTextLeft(context, Fonts.sfRegular, trimText(subLabel, Fonts.sfRegular, 7.8f, maxTextW),
+                textX, subCenterY, 7.8f, ColorUtil.withAlphaFloat(Theme.TEXT_MUTED, alpha));
 
         renderPillAction(context, rb.loadBtn, ICON_DOWNLOAD, "Загрузить", "Загрузить конфиг", mouseX, mouseY, alpha, active);
         renderPillAction(context, rb.updateBtn, ICON_REFRESH, "Обновить", "Перезаписать текущими настройками", mouseX, mouseY, alpha, false);
@@ -282,7 +289,7 @@ public class ConfigsPanel {
                     ColorUtil.rgba(255, 255, 255, Math.round((editing ? 32 : 22) * alpha)));
         }
         int editCol = ColorUtil.withAlphaFloat((editHov || editing) ? Theme.TEXT_TITLE : Theme.TEXT_MUTED, alpha);
-        IconRenderer.drawTextureCentered(context, ICON_EDIT, rb.editBtn.centerX(), rb.editBtn.centerY(), 8.5f, editCol);
+        IconRenderer.drawTextureCentered(context, ICON_EDIT, rb.editBtn.centerX(), rb.editBtn.centerY(), 9.0f, editCol);
         if (editHov) {
             GuiOverlays.defer(context, () -> renderTooltip(context, "Переименовать", mouseX, mouseY, alpha));
         }
@@ -293,7 +300,7 @@ public class ConfigsPanel {
                     ColorUtil.rgba(235, 85, 95, Math.round(48 * alpha)));
         }
         int delCol = ColorUtil.withAlphaFloat(delHov ? 0xFFFF8890 : Theme.TEXT_MUTED, alpha);
-        IconRenderer.drawTextureCentered(context, ICON_TRASH, rb.deleteBtn.centerX(), rb.deleteBtn.centerY(), 8.5f, delCol);
+        IconRenderer.drawTextureCentered(context, ICON_TRASH, rb.deleteBtn.centerX(), rb.deleteBtn.centerY(), 9.0f, delCol);
         if (delHov) {
             GuiOverlays.defer(context, () -> renderTooltip(context, "Удалить конфиг", mouseX, mouseY, alpha));
         }
@@ -312,11 +319,19 @@ public class ConfigsPanel {
                 : accentTint
                         ? ColorUtil.withAlphaFloat(Theme.getAccent(), 0.34f * alpha)
                         : ColorUtil.rgba(255, 255, 255, Math.round(22 * alpha));
-        Render2D.drawRoundedRect(context, btn.x, btn.y, btn.w, btn.h, 4.5f, bg);
-        Render2D.drawRoundedOutline(context, btn.x, btn.y, btn.w, btn.h, 4.5f, 0.7f, border);
+        Render2D.drawRoundedRect(context, btn.x, btn.y, btn.w, btn.h, 5.0f, bg);
+        Render2D.drawRoundedOutline(context, btn.x, btn.y, btn.w, btn.h, 5.0f, 0.7f, border);
+
         int col = ColorUtil.withAlphaFloat(hov ? 0xFFFFFFFF : Theme.TEXT_SUB, alpha);
-        IconRenderer.drawTextureCentered(context, icon, btn.x + 8.5f, btn.centerY(), 8.0f, col);
-        ClientFont.drawScaled(context, label, btn.x + 15.0f, btn.y + 4.5f, 0.76f, ClientFont.SF_MEDIUM, col);
+        float textSize = 8.0f;
+        float iconSize = 8.5f;
+        float gap = 4.0f;
+        float labelW = Fonts.b.a(label, textSize);
+        float totalW = iconSize + gap + labelW;
+        float startX = btn.x + (btn.w - totalW) * 0.5f;
+
+        IconRenderer.drawTextureCentered(context, icon, startX + iconSize * 0.5f, btn.centerY(), iconSize, col);
+        drawTextLeft(context, Fonts.b, label, startX + iconSize + gap, btn.centerY(), textSize, col);
         if (hov) {
             GuiOverlays.defer(context, () -> renderTooltip(context, tooltip, mouseX, mouseY, alpha));
         }
@@ -337,17 +352,18 @@ public class ConfigsPanel {
         Render2D.drawRoundedOutline(context, input.x, input.y, input.w, input.h, 6.0f, 0.8f, inBorder);
 
         String raw = nameInputBuffer.toString();
-        float maxInW = input.w - 14.0f;
+        float inputSize = 8.6f;
+        float maxInW = input.w - 16.0f;
         if (raw.isEmpty() && !nameInputFocused) {
-            ClientFont.drawScaled(context, "Название конфига", input.x + 8.0f, input.y + 6.5f, 0.82f,
-                    ClientFont.SF_REGULAR, ColorUtil.withAlphaFloat(Theme.TEXT_MUTED, alpha));
+            drawTextLeft(context, Fonts.sfRegular, "Название конфига", input.x + 9.0f, input.centerY(), inputSize,
+                    ColorUtil.withAlphaFloat(Theme.TEXT_MUTED, alpha));
         } else {
-            String vis = trimText(raw, ClientFont.SF_REGULAR, 0.84f, maxInW);
-            ClientFont.drawScaled(context, vis, input.x + 8.0f, input.y + 6.5f, 0.84f, ClientFont.SF_REGULAR,
+            String vis = trimText(raw, Fonts.sfRegular, inputSize, maxInW);
+            drawTextLeft(context, Fonts.sfRegular, vis, input.x + 9.0f, input.centerY(), inputSize,
                     ColorUtil.withAlphaFloat(Theme.TEXT_TITLE, alpha));
             if (nameInputFocused && ((System.currentTimeMillis() - lastCaretBlink) / 500L) % 2L == 0L) {
-                float cw = ClientFont.getWidth(vis, ClientFont.SF_REGULAR) * 0.84f;
-                Render2D.drawRect(context, input.x + 8.0f + cw + 1.0f, input.y + 5.5f, 0.9f, 11.0f,
+                float cw = Fonts.sfRegular.a(vis, inputSize);
+                Render2D.drawRect(context, input.x + 9.0f + cw + 1.0f, input.centerY() - 5.0f, 0.9f, 10.0f,
                         ColorUtil.withAlphaFloat(Theme.getAccent(), alpha));
             }
         }
@@ -362,8 +378,8 @@ public class ConfigsPanel {
                 : ColorUtil.rgba(255, 255, 255, Math.round(24 * alpha));
         Render2D.drawRoundedRect(context, create.x, create.y, create.w, create.h, 6.0f, createBg);
         Render2D.drawRoundedOutline(context, create.x, create.y, create.w, create.h, 6.0f, 0.8f, createBorder);
-        ClientFont.drawCenteredScaled(context, "+ Создать", create.centerX(), create.centerY(), 0.82f,
-                ClientFont.SF_MEDIUM, ColorUtil.withAlphaFloat(createHov ? 0xFFFFFFFF : Theme.TEXT_SUB, alpha));
+        drawTextCentered(context, Fonts.b, "+ Создать", create.centerX(), create.centerY(), 8.6f,
+                ColorUtil.withAlphaFloat(createHov ? 0xFFFFFFFF : Theme.TEXT_SUB, alpha));
 
         Bounds upd = layout.updateActiveBtn;
         boolean updHov = upd.contains(mouseX, mouseY);
@@ -371,8 +387,8 @@ public class ConfigsPanel {
         int updBorder = ColorUtil.withAlphaFloat(Theme.getAccent(), (updHov ? 0.65f : 0.42f) * alpha);
         Render2D.drawRoundedRect(context, upd.x, upd.y, upd.w, upd.h, 6.0f, updBg);
         Render2D.drawRoundedOutline(context, upd.x, upd.y, upd.w, upd.h, 6.0f, 0.8f, updBorder);
-        ClientFont.drawCenteredScaled(context, "Обновить кфг", upd.centerX(), upd.centerY(), 0.82f,
-                ClientFont.SF_MEDIUM, ColorUtil.withAlphaFloat(updHov ? 0xFFFFFFFF : ColorUtil.interpolate(Theme.getAccent(), 0xFFFFFFFF, 0.65f), alpha));
+        drawTextCentered(context, Fonts.b, "Обновить кфг", upd.centerX(), upd.centerY(), 8.6f,
+                ColorUtil.withAlphaFloat(updHov ? 0xFFFFFFFF : ColorUtil.interpolate(Theme.getAccent(), 0xFFFFFFFF, 0.65f), alpha));
     }
 
     public static boolean mouseClicked(float x, float y, float w, float h, double mouseX, double mouseY, int button) {
@@ -630,14 +646,15 @@ public class ConfigsPanel {
         float topY = area.y + Math.max(0.0f, (area.h - totalGroupH) * 0.5f);
 
         Bounds card = new Bounds(area.x, topY, area.w, cardH);
-        float btnSize = 16.0f;
-        Bounds folderBtn = new Bounds(card.x + card.w - 9.0f - btnSize, card.y + 6.5f, btnSize, btnSize);
-        Bounds refreshBtn = new Bounds(folderBtn.x - 4.0f - btnSize, card.y + 6.5f, btnSize, btnSize);
-        Bounds list = new Bounds(card.x + 8.0f, card.y + 27.0f, card.w - 16.0f, card.h - 35.0f);
+        float headerCenterY = card.y + 15.0f;
+        float btnSize = 17.0f;
+        Bounds folderBtn = new Bounds(card.x + card.w - 9.0f - btnSize, headerCenterY - btnSize * 0.5f, btnSize, btnSize);
+        Bounds refreshBtn = new Bounds(folderBtn.x - 4.0f - btnSize, headerCenterY - btnSize * 0.5f, btnSize, btnSize);
+        Bounds list = new Bounds(card.x + 8.0f, card.y + 29.0f, card.w - 16.0f, card.h - 37.0f);
 
         float barY = topY + cardH + BOTTOM_GAP;
-        float createW = 76.0f;
-        float updateW = 92.0f;
+        float createW = 84.0f;
+        float updateW = 96.0f;
         float barGap = 6.0f;
         float inW = Math.min(200.0f, Math.max(100.0f, area.w - createW - updateW - barGap * 2.0f));
         float totalBarW = inW + createW + updateW + barGap * 2.0f;
@@ -647,19 +664,19 @@ public class ConfigsPanel {
         Bounds createBtn = new Bounds(barX + inW + barGap, barY, createW, BOTTOM_H);
         Bounds updateActiveBtn = new Bounds(createBtn.x + createW + barGap, barY, updateW, BOTTOM_H);
 
-        return new Layout(card, refreshBtn, folderBtn, list, inputBox, createBtn, updateActiveBtn);
+        return new Layout(card, headerCenterY, refreshBtn, folderBtn, list, inputBox, createBtn, updateActiveBtn);
     }
 
     private static RowBounds rowBounds(float listX, float ry, float width) {
-        float btnH = 18.0f;
+        float btnH = 20.0f;
         float by = ry + (ROW_H - btnH) * 0.5f;
-        float iconBtnW = 18.0f;
-        float gap = 3.0f;
+        float iconBtnW = 20.0f;
+        float gap = 4.0f;
         float delX = listX + width - 6.0f - iconBtnW;
         float editX = delX - gap - iconBtnW;
-        float updW = 58.0f;
+        float updW = 66.0f;
         float updX = editX - gap - updW;
-        float loadW = 58.0f;
+        float loadW = 66.0f;
         float loadX = updX - gap - loadW;
         return new RowBounds(
                 new Bounds(listX, ry, width, ROW_H),
@@ -670,9 +687,25 @@ public class ConfigsPanel {
         );
     }
 
+    private static void drawTextLeft(DrawContext context, Font font, String text, float x, float centerY, float size, int color) {
+        if (text == null || text.isEmpty() || ((color >>> 24) & 0xFF) <= 0) return;
+        Matrix3x2f mat = Render2D.getMatrix(context);
+        float y = font.a(size, centerY);
+        font.a(mat, text, x, y, size, color);
+    }
+
+    private static void drawTextCentered(DrawContext context, Font font, String text, float cx, float cy, float size, int color) {
+        if (text == null || text.isEmpty() || ((color >>> 24) & 0xFF) <= 0) return;
+        Matrix3x2f mat = Render2D.getMatrix(context);
+        float w = font.a(text, size);
+        float y = font.a(size, cy);
+        font.a(mat, text, cx - w * 0.5f, y, size, color);
+    }
+
     private static void renderTooltip(DrawContext context, String text, float mouseX, float mouseY, float alpha) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        float w = ClientFont.getWidth(text, ClientFont.SF_REGULAR) * 0.85f + 12.0f;
+        float size = 8.2f;
+        float w = Fonts.sfRegular.a(text, size) + 12.0f;
         float h = 16.0f;
         float tx = mouseX + 8.0f;
         float ty = mouseY - h - 4.0f;
@@ -683,8 +716,8 @@ public class ConfigsPanel {
         }
         Render2D.drawRoundedRect(context, tx, ty, w, h, 4.5f, ColorUtil.withAlphaFloat(0xFF16181E, alpha));
         Render2D.drawRoundedOutline(context, tx, ty, w, h, 4.5f, 0.7f, ColorUtil.rgba(255, 255, 255, Math.round(28 * alpha)));
-        ClientFont.drawCenteredScaled(context, text, tx + w * 0.5f, ty + h * 0.5f, 0.82f,
-                ClientFont.SF_REGULAR, ColorUtil.withAlphaFloat(Theme.TEXT_TITLE, alpha));
+        drawTextCentered(context, Fonts.sfRegular, text, tx + w * 0.5f, ty + h * 0.5f, size,
+                ColorUtil.withAlphaFloat(Theme.TEXT_TITLE, alpha));
     }
 
     private static boolean isCtrlDown() {
@@ -713,11 +746,11 @@ public class ConfigsPanel {
         return count + " модулей вкл.";
     }
 
-    private static String trimText(String text, net.minecraft.text.StyleSpriteSource.Font font, float scale, float maxWidth) {
+    private static String trimText(String text, Font font, float size, float maxWidth) {
         if (text == null || text.isEmpty()) return "";
-        if (ClientFont.getWidth(text, font) * scale <= maxWidth) return text;
+        if (font.a(text, size) <= maxWidth) return text;
         int end = text.length();
-        while (end > 0 && ClientFont.getWidth(text.substring(0, end) + "…", font) * scale > maxWidth) {
+        while (end > 0 && font.a(text.substring(0, end) + "…", size) > maxWidth) {
             end = text.offsetByCodePoints(end, -1);
         }
         return text.substring(0, Math.max(0, end)) + "…";
