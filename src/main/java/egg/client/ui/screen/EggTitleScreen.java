@@ -139,6 +139,7 @@ public class EggTitleScreen extends Screen {
 
     private final MenuBackgroundBatch bgBatch = new MenuBackgroundBatch();
     private final AsciiEggBatch eggBatch = new AsciiEggBatch();
+    private final MenuMusicPlayer musicPlayer = new MenuMusicPlayer();
 
     private long lastFrameNanos;
     private float tiltX;
@@ -220,6 +221,7 @@ public class EggTitleScreen extends Screen {
         super.removed();
         bgBatch.close();
         eggBatch.close();
+        musicPlayer.close(client);
     }
 
     @Override
@@ -290,15 +292,26 @@ public class EggTitleScreen extends Screen {
 
         Layout layout = computeLayout(sw, sh);
         float eggCenterNormX = 0.31f;
+        float eggHomeX = sw * eggCenterNormX;
+        float musicMotion = musicPlayer.update(dt, !underOverlay);
+        float titleHeight = layout.titleW * TITLE_MASK.rows / TITLE_MASK.cols * (8f / 6f);
+        float mediaTitleWidth = layout.colW - 28f;
+        float mediaTitleHeight = titleHeight * mediaTitleWidth / layout.titleW;
+        float headerCenterY = layout.titleY + titleHeight * 0.5f;
+        float mediaTitleCenterX = layout.colX + 28f + mediaTitleWidth * 0.5f;
         double timeSec = (now - START_NANOS) / 1_000_000_000.0;
 
         boolean prevBatch = DrawBatcher.isEnabled();
         DrawBatcher.setEnabledSilent(true);
         try {
             bgBatch.queue(fbW, fbH, eggCenterNormX, revealAlpha);
-            eggBatch.queue(client, sw, sh, sw * eggCenterNormX, sh * 0.49f,
-                    layout.colX + layout.colW * 0.5f, layout.titleY, layout.titleW,
-                    timeSec, tiltX, tiltY, revealAlpha);
+            eggBatch.queue(client, sw, sh,
+                    MathHelper.lerp(musicMotion, eggHomeX, layout.colX + 12f),
+                    MathHelper.lerp(musicMotion, sh * 0.49f, headerCenterY),
+                    MathHelper.lerp(musicMotion, 1f, 0.14f),
+                    MathHelper.lerp(musicMotion, layout.colX + layout.colW * 0.5f, mediaTitleCenterX),
+                    MathHelper.lerp(musicMotion, layout.titleY, headerCenterY - mediaTitleHeight * 0.5f),
+                    MathHelper.lerp(musicMotion, layout.titleW, mediaTitleWidth), timeSec, tiltX, tiltY, revealAlpha);
 
             boolean allowMenuHover = !underOverlay && !exitDialogOpen && exitDialogAnim < 0.05f
                     && !accountsOpen && accountsAnim < 0.05f && mouseX >= 0 && mouseY >= 0;
@@ -399,12 +412,16 @@ public class EggTitleScreen extends Screen {
                 renderUpdateBanner(updateInfo, mouseX, mouseY, allowMenuHover, revealAlpha, hoverBlend);
             }
 
-            Lyrics lyrics = ModuleManager.getInstance().getModule(Lyrics.class);
-            if (lyrics != null && !underOverlay) {
-                float captionCenterX = sw * eggCenterNormX;
-                float captionWidth = 2f * (Math.min(captionCenterX, layout.colX - captionCenterX) - 12f);
-                float captionAlpha = revealAlpha * (1f - Math.max(changelogAnim, Math.max(accountsAnim, exitDialogAnim)));
-                lyrics.renderMenu(captionCenterX, sh - 28f, captionWidth, captionAlpha);
+            if (!underOverlay) {
+                Lyrics lyrics = ModuleManager.getInstance().getModule(Lyrics.class);
+                boolean musicInteractive = allowMenuHover && !changelogOpen && changelogAnim < 0.05f;
+                musicPlayer.render(client, layout.colX, sh, eggHomeX, musicMotion, revealAlpha, mouseX, mouseY,
+                        musicInteractive, lyrics == null || lyrics.showsInMenu());
+                if (lyrics != null && musicMotion < 0.13f) {
+                    float captionWidth = 2f * (Math.min(eggHomeX, layout.colX - eggHomeX) - 12f);
+                    float captionAlpha = revealAlpha * (1f - Math.max(changelogAnim, Math.max(accountsAnim, exitDialogAnim)));
+                    lyrics.renderMenu(eggHomeX, sh - 28f, captionWidth, captionAlpha * (1f - musicMotion / 0.13f));
+                }
             }
 
             Fonts.sfRegular.a(null, "Egg Visuals • 1.21.11", 12.0f, sh - 17.0f, 8.2f,
@@ -977,6 +994,10 @@ public class EggTitleScreen extends Screen {
             changelogOpen = false;
         }
 
+        if (changelogAnim < 0.05f && accountsAnim < 0.05f && exitDialogAnim < 0.05f && musicPlayer.click(mx, my)) {
+            return true;
+        }
+
         Layout layout = computeLayout(width, height);
         for (int i = 0; i < MAIN_LABELS.length; i++) {
             if (hitRect(mx, my, layout.colX, layout.buttonY(i), layout.colW, layout.btnH)) {
@@ -997,6 +1018,16 @@ public class EggTitleScreen extends Screen {
         }
 
         return false;
+    }
+
+    @Override
+    public boolean mouseDragged(Click click, double dx, double dy) {
+        return (click.button() == 0 && musicPlayer.drag(click.x())) || super.mouseDragged(click, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(Click click) {
+        return (click.button() == 0 && musicPlayer.release(click.x())) || super.mouseReleased(click);
     }
 
     @Override
@@ -1720,6 +1751,7 @@ public class EggTitleScreen extends Screen {
         private float sh;
         private float centerX;
         private float centerY;
+        private float eggScale;
         private float titleCenterX;
         private float titleTopY;
         private float titleWidth;
@@ -1728,7 +1760,7 @@ public class EggTitleScreen extends Screen {
         private float tiltY;
         private float alpha;
 
-        void queue(MinecraftClient client, float sw, float sh, float centerX, float centerY,
+        void queue(MinecraftClient client, float sw, float sh, float centerX, float centerY, float eggScale,
                    float titleCenterX, float titleTopY, float titleWidth,
                    double seconds, float tiltX, float tiltY, float alpha) {
             EggStartupAnimation.ensureAtlas(client);
@@ -1736,6 +1768,7 @@ public class EggTitleScreen extends Screen {
             this.sh = sh;
             this.centerX = centerX;
             this.centerY = centerY;
+            this.eggScale = eggScale;
             this.titleCenterX = titleCenterX;
             this.titleTopY = titleTopY;
             this.titleWidth = titleWidth;
@@ -1799,7 +1832,7 @@ public class EggTitleScreen extends Screen {
             }
 
             float scale = Math.min(sh * 0.78f / (EggStartupAnimation.ROWS * EggStartupAnimation.CELL_HEIGHT),
-                    sw * 0.44f / (EggStartupAnimation.COLUMNS * EggStartupAnimation.CELL_WIDTH));
+                    sw * 0.44f / (EggStartupAnimation.COLUMNS * EggStartupAnimation.CELL_WIDTH)) * eggScale;
             float atlasW = EggStartupAnimation.GLYPH_BITS.length * EggStartupAnimation.CELL_WIDTH;
             float atlasH = 6.0f;
 

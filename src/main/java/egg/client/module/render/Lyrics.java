@@ -65,6 +65,10 @@ public class Lyrics extends Module {
         demoPlaying = false;
     }
 
+    public boolean showsInMenu() {
+        return showInMenu.isEnabled();
+    }
+
     public void renderWorld(Camera camera) {
         Caption caption = currentCaption();
         renderer.render(camera, caption.line, caption.elapsed, caption.duration, new WorldLyricsRenderer.Style(
