@@ -8,6 +8,7 @@ import egg.client.module.setting.BooleanSetting;
 import egg.client.module.setting.ColorSetting;
 import egg.client.module.setting.ModeSetting;
 import egg.client.module.setting.SliderSetting;
+import egg.client.render.world.ItemFootprintRenderer;
 import egg.client.ui.theme.Theme;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.OverlayTexture;
@@ -34,6 +35,10 @@ import java.util.List;
 
 public class ItemESP extends Module {
 
+    private static final String HOLOGRAM = "Голограмма";
+    private static final String FOOTPRINT = "Отпечаток";
+
+    private final ModeSetting style = new ModeSetting("Вид", HOLOGRAM, "Тип подсветки лежащего предмета", HOLOGRAM, FOOTPRINT);
     private final ModeSetting colorMode = new ModeSetting("Режим цвета", "Тема", "Источник цвета голограммы", "Тема", "Кастомный");
     private final ColorSetting color = new ColorSetting("Цвет голограммы", 0xFF8B5CF6, "Пользовательский цвет подсветки предмета");
     private final BooleanSetting shell = new BooleanSetting("Оболочка", true, "Объемная внешняя оболочка, обтягивающая форму предмета");
@@ -46,7 +51,17 @@ public class ItemESP extends Module {
     public ItemESP() {
         super("ItemESP", "Подсвечивает лежащие на земле предметы", Category.ESP);
         color.setVisible(() -> colorMode.is("Кастомный"));
-        addSettings(colorMode, color, shell, scanlines, glitch, box, tracer, glowIntensity);
+        for (BooleanSetting option : List.of(shell, scanlines, glitch, box, tracer)) {
+            option.setVisible(() -> style.is(HOLOGRAM));
+        }
+        addSettings(style, colorMode, color, shell, scanlines, glitch, box, tracer, glowIntensity);
+    }
+
+    public void renderFootprint(ItemEntityRenderState state, MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState camera) {
+        if (isEnabled() && style.is(FOOTPRINT) && ItemFootprintRenderer.isInRange(state) && !isOccluded(state, camera)) {
+            ItemFootprintRenderer.render(state, matrices, queue,
+                    colorMode.is("Тема") ? Theme.getAccent() : color.get(), glowIntensity.getValueFloat());
+        }
     }
 
     public boolean isOccluded(ItemEntityRenderState state, CameraRenderState camera) {
@@ -76,7 +91,7 @@ public class ItemESP extends Module {
     }
 
     public boolean renderItem(ItemEntityRenderState state, MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState camera, int light) {
-        if (!isEnabled()) return false;
+        if (!isEnabled() || !style.is(HOLOGRAM)) return false;
 
         if (isOccluded(state, camera)) {
             return false;
