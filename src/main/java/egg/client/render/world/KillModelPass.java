@@ -54,20 +54,33 @@ public final class KillModelPass {
     void render(MinecraftClient client, EntityRenderState model, Vec3d position, float height,
                 MatrixStack matrices, Camera camera, Vec3d camPos, RenderPipeline pipeline,
                 float front, float progress, float age, float opacity, int fireColor) {
-        render(client, model, position, height, matrices, camera, camPos, pipeline, front, progress, age, opacity, 0.0f, 1.0f, 1.0f, fireColor);
+        render(client, model, position, height, matrices, camera, camPos, pipeline, front, progress, age, opacity, 0.0f, 1.0f, 1.0f, fireColor, 0.0f);
+    }
+
+    void render(MinecraftClient client, EntityRenderState model, Vec3d position, float height,
+                MatrixStack matrices, Camera camera, Vec3d camPos, RenderPipeline pipeline,
+                float front, float progress, float age, float opacity, int fireColor, float yawRad) {
+        render(client, model, position, height, matrices, camera, camPos, pipeline, front, progress, age, opacity, 0.0f, 1.0f, 1.0f, fireColor, yawRad);
     }
 
     void render(MinecraftClient client, EntityRenderState model, Vec3d position, float height,
                 MatrixStack matrices, Camera camera, Vec3d camPos, RenderPipeline pipeline,
                 float front, float progress, float age, float opacity,
                 float spinRad, float scaleXZ, float scaleY) {
-        render(client, model, position, height, matrices, camera, camPos, pipeline, front, progress, age, opacity, spinRad, scaleXZ, scaleY, 0xFFFF6A14);
+        render(client, model, position, height, matrices, camera, camPos, pipeline, front, progress, age, opacity, spinRad, scaleXZ, scaleY, 0xFFFF6A14, 0.0f);
     }
 
     void render(MinecraftClient client, EntityRenderState model, Vec3d position, float height,
                 MatrixStack matrices, Camera camera, Vec3d camPos, RenderPipeline pipeline,
                 float front, float progress, float age, float opacity,
                 float spinRad, float scaleXZ, float scaleY, int fireColor) {
+        render(client, model, position, height, matrices, camera, camPos, pipeline, front, progress, age, opacity, spinRad, scaleXZ, scaleY, fireColor, 0.0f);
+    }
+
+    void render(MinecraftClient client, EntityRenderState model, Vec3d position, float height,
+                MatrixStack matrices, Camera camera, Vec3d camPos, RenderPipeline pipeline,
+                float front, float progress, float age, float opacity,
+                float spinRad, float scaleXZ, float scaleY, int fireColor, float yawRad) {
         if (model == null || !GlStateSnapshot.isOpenGl()) return;
         Framebuffer frame = client.getFramebuffer();
         if (frame == null || frame.getColorAttachmentView() == null || frame.getDepthAttachmentView() == null
@@ -83,7 +96,7 @@ public final class KillModelPass {
             var sampler = RenderSystem.getSamplerCache().get(FilterMode.NEAREST);
             FullscreenPass.blitUnflipped(Pipelines.COLOR_COPY, sceneCopy, frame.getColorAttachmentView(), sampler, 0);
             renderCapturedModel(client, model, position, height, matrices, camera, camPos, spinRad, scaleXZ, scaleY);
-            compose(frame, position.subtract(camPos), height, pipeline, front, progress, age, opacity, fireColor);
+            compose(frame, position.subtract(camPos), height, pipeline, front, progress, age, opacity, fireColor, yawRad);
         }
     }
 
@@ -128,7 +141,7 @@ public final class KillModelPass {
     }
 
     private void compose(Framebuffer frame, Vec3d rel, float height, RenderPipeline pipeline,
-                         float front, float progress, float age, float opacity, int fireColor) {
+                         float front, float progress, float age, float opacity, int fireColor, float yawRad) {
         if (uniforms == null) uniforms = new DynamicUniformStorage<>("EggKillModel", 128, 16);
         uniforms.clear();
         ProjectionUtil.getInverseViewProjection(invViewProj);
@@ -140,6 +153,7 @@ public final class KillModelPass {
                 (float) rel.x, (float) rel.y, (float) rel.z, height,
                 front, progress, age, opacity,
                 ProjectionUtil.isZeroToOneDepth() ? 1.0f : 0.0f,
+                (float) Math.cos(yawRad), (float) Math.sin(yawRad),
                 fireR, fireG, fireB
         ));
 
@@ -205,7 +219,7 @@ public final class KillModelPass {
 
     private record ModelUniform(Matrix4fc invViewProj, float relX, float relY, float relZ, float height,
                                  float front, float progress, float age, float opacity,
-                                 float zeroToOneDepth, float fireR, float fireG, float fireB) implements DynamicUniformStorage.Uploadable {
+                                 float zeroToOneDepth, float cosYaw, float sinYaw, float fireR, float fireG, float fireB) implements DynamicUniformStorage.Uploadable {
         @Override
         public void write(ByteBuffer buffer) {
             for (float v : invViewProj.get(new float[16])) {
@@ -213,7 +227,7 @@ public final class KillModelPass {
             }
             buffer.putFloat(relX).putFloat(relY).putFloat(relZ).putFloat(height);
             buffer.putFloat(front).putFloat(progress).putFloat(age).putFloat(opacity);
-            buffer.putFloat(zeroToOneDepth).putFloat(0.0f).putFloat(0.0f).putFloat(0.0f);
+            buffer.putFloat(zeroToOneDepth).putFloat(cosYaw).putFloat(sinYaw).putFloat(0.0f);
             buffer.putFloat(fireR).putFloat(fireG).putFloat(fireB).putFloat(1.0f);
         }
     }
