@@ -8,6 +8,7 @@ import egg.client.module.setting.ModeSetting;
 import egg.client.module.setting.SliderSetting;
 import egg.client.render.Render2D;
 import egg.client.render.hud.HudContextMenu;
+import egg.client.render.hud.HudCaptureSurface;
 import egg.client.render.hud.HudSnapHelper;
 import egg.client.render.hud.TargetPortrait;
 import egg.client.render.msdf.Draw2DProcessor;
@@ -58,13 +59,9 @@ public class TargetHUD extends Module {
     private static final Identifier CROSS_ICON = Identifier.of("egg", "textures/icons/gui_cross.png");
     private static final String STYLE_CLASSIC = "Классик";
     private static final String STYLE_SPLIT = "Раздельный";
-    private static final String MODE_WORLD = "В мире";
-    private static final String MODE_SCREEN = "Экран";
-    private static final int WORLD_CARD_WIDTH = 144;
-    private static final int WORLD_CARD_HEIGHT = 50;
 
-    private final ModeSetting style = new ModeSetting("Стиль", STYLE_CLASSIC, "Внешний вид экранного Target HUD", STYLE_CLASSIC, STYLE_SPLIT);
-    private final ModeSetting mode = new ModeSetting("Режим", MODE_WORLD, "Расположение Target HUD", MODE_WORLD, MODE_SCREEN);
+    private final ModeSetting style = new ModeSetting("Стиль", STYLE_CLASSIC, "Внешний вид Target HUD", STYLE_CLASSIC, STYLE_SPLIT);
+    private final ModeSetting mode = new ModeSetting("Режим", "В мире", "Расположение Target HUD", "В мире", "Экран");
     private final SliderSetting hudScale = new SliderSetting("Масштаб", 1.0, 0.5, 2.0, 0.05, "Масштаб Target HUD");
     private final SliderSetting opacity = new SliderSetting("Непрозрачность", 65.0, 10.0, 100.0, 5.0, "Прозрачность Target HUD (%)");
     private final SliderSetting targetTimeout = new SliderSetting("Таймаут цели", 3.0, 0.5, 8.0, 0.5, "Сколько секунд держать цель после отвода прицела");
@@ -113,7 +110,6 @@ public class TargetHUD extends Module {
     public float getLastH() { return lastRenderH; }
 
     private final List<HitParticle> particles = new ArrayList<>();
-    private String lastParticleLayout;
     private LivingEntity lastDamageTarget = null;
     private float lastKnownHp = -1.0f;
     private int lastHurtTime = 0;
@@ -133,16 +129,13 @@ public class TargetHUD extends Module {
 
         posX.setVisible(() -> false);
         posY.setVisible(() -> false);
-        style.setVisible(() -> mode.is(MODE_SCREEN));
-        hudThemeGradient.setVisible(() -> mode.is(MODE_SCREEN));
-        hudGradientStrength.setVisible(() -> mode.is(MODE_SCREEN));
-        ghostBar.setVisible(() -> mode.is(MODE_WORLD) || style.is(STYLE_CLASSIC));
+        ghostBar.setVisible(() -> style.is(STYLE_CLASSIC));
 
-        contextMenu.addMode("Стиль экрана", () -> style.get(), () -> style.cycle());
+        contextMenu.addMode("Стиль", () -> style.get(), () -> style.cycle());
         contextMenu.addMode("Режим", () -> mode.get(), () -> mode.cycle());
         contextMenu.addToggle("Только игроки", () -> onlyPlayers.isEnabled(), () -> onlyPlayers.toggle());
         contextMenu.addToggle("Частицы удара", () -> hitParticles.isEnabled(), () -> hitParticles.toggle());
-        contextMenu.addToggle("Градиент экрана", () -> hudThemeGradient.isEnabled(), () -> hudThemeGradient.toggle());
+        contextMenu.addToggle("Градиент HUD", () -> hudThemeGradient.isEnabled(), () -> hudThemeGradient.toggle());
         contextMenu.addToggle("Индикатор еды", () -> eatIndicator.isEnabled(), () -> eatIndicator.toggle());
         contextMenu.addToggle("Прочность в %", () -> showDurabilityPercent.isEnabled(), () -> showDurabilityPercent.toggle());
         contextMenu.addToggle("Ghost Bar", () -> ghostBar.isEnabled(), () -> ghostBar.toggle());
@@ -182,8 +175,7 @@ public class TargetHUD extends Module {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.world == null) return;
         boolean inGui = mc.currentScreen instanceof ClickGuiScreen || mc.currentScreen instanceof ChatScreen;
-        boolean worldStyle = mode.is(MODE_WORLD);
-        if (worldStyle && !inGui) return;
+        if (mode.is("В мире") && !inGui) return;
         Display display = updateDisplay(mc, inGui, false);
         if (display == null) return;
         LivingEntity renderTarget = display.target;
@@ -192,9 +184,9 @@ public class TargetHUD extends Module {
         float actualAbsorption = display.absorption;
         float dt = display.dt;
 
-        boolean splitStyle = !worldStyle && style.is(STYLE_SPLIT);
-        float cardW = worldStyle ? WORLD_CARD_WIDTH : splitStyle ? 153.0f : 134.0f;
-        float cardH = worldStyle ? WORLD_CARD_HEIGHT : splitStyle ? 34.0f : 44.0f;
+        boolean splitStyle = style.is(STYLE_SPLIT);
+        float cardW = splitStyle ? 153.0f : 134.0f;
+        float cardH = splitStyle ? 34.0f : 44.0f;
         float cardRadius = splitStyle ? 7.5f : 12.0f;
         float baseScale = shown ? hudScale.getValueFloat() : presentedBaseScale;
         float scale = baseScale * popScale(splitStyle);
@@ -233,9 +225,7 @@ public class TargetHUD extends Module {
         this.lastRenderW = cardW * scale;
         this.lastRenderH = cardH * scale;
 
-        if (worldStyle) {
-            renderWorldCard(context, display, cardX, cardY, scale, animAlpha, mc);
-        } else if (splitStyle) {
+        if (splitStyle) {
             renderSplitCard(context, renderTarget, cardX, cardY, cardW, cardH, scale, animAlpha, maxHealth, actualAbsorption, dt);
         } else {
             renderCard(context, renderTarget, cardX, cardY, cardW, cardH, cardRadius, scale, animAlpha, maxHealth, actualAbsorption, dt);
@@ -244,21 +234,28 @@ public class TargetHUD extends Module {
 
     public void renderWorld(Camera camera, float tickDelta, VertexConsumerProvider.Immediate consumers) {
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (!isEnabled() || !mode.is(MODE_WORLD) || mc.player == null || mc.world == null) {
-            worldRenderer.reset();
-            return;
-        }
-        if (mc.options.hudHidden || mc.currentScreen != null) return;
+        if (!isEnabled() || !mode.is("В мире") || mc.player == null || mc.world == null
+                || mc.options.hudHidden || mc.currentScreen != null) return;
         Display display = updateDisplay(mc, false, true);
         if (display == null || display.target == mc.player) {
             worldRenderer.reset();
             return;
         }
+        boolean split = style.is(STYLE_SPLIT);
+        int width = split ? 153 : 134;
+        int height = split ? 34 : 44;
         int inset = WorldTargetHudRenderer.PADDING;
         consumers.draw();
-        worldRenderer.render(camera, tickDelta, display.target, WORLD_CARD_WIDTH, WORLD_CARD_HEIGHT,
-                hudScale.getValueFloat(), popScale(false), animAlpha,
-                context -> renderWorldCard(context, display, inset, inset, 1f, 1f, mc));
+        worldRenderer.render(camera, tickDelta, display.target, width, height,
+                hudScale.getValueFloat() * popScale(split), animAlpha, context -> {
+                    if (split) {
+                        renderSplitCard(context, display.target, inset, inset, width, height,
+                                1f, 1f, display.maxHealth, display.absorption, display.dt);
+                    } else {
+                        renderCard(context, display.target, inset, inset, width, height, 12f,
+                                1f, 1f, display.maxHealth, display.absorption, display.dt);
+                    }
+                });
     }
 
     private float popScale(boolean split) {
@@ -318,7 +315,6 @@ public class TargetHUD extends Module {
             lastHpTarget = renderTarget;
             visualHp = actualHealth;
             ghostHp = actualHealth;
-            visualAbsorption = actualAbsorption;
             ghostFreezeTimer = 0.0f;
             hpRolling.reset((int) Math.ceil(actualHealth));
         } else {
@@ -347,130 +343,6 @@ public class TargetHUD extends Module {
 
     private record Display(LivingEntity target, boolean shown, float maxHealth, float absorption, float dt) {}
 
-    private void renderWorldCard(DrawContext context, Display display, float x, float y, float scale, float alpha,
-                                 MinecraftClient client) {
-        var surface = Draw2DProcessor.INSTANCE;
-        LivingEntity target = display.target;
-        var matrices = context.getMatrices();
-        matrices.pushMatrix();
-        matrices.translate(x, y);
-        matrices.scale(scale, scale);
-        Matrix3x2f mat = matrices;
-
-        float opacityAlpha = opacity.getValueFloat() * 0.01f * alpha;
-        int shadeTop = ColorUtil.withAlphaFloat(0xFF141518, opacityAlpha);
-        int shadeBottom = ColorUtil.withAlphaFloat(0xFF08090B, opacityAlpha);
-        surface.drawGradient(mat, 0f, 0f, WORLD_CARD_WIDTH, 33f, 4f, shadeTop, shadeTop, shadeBottom, shadeBottom);
-        surface.drawOutline(mat, 0f, 0f, WORLD_CARD_WIDTH, 33f, 4f, 0.65f,
-                ColorUtil.withAlphaFloat(0xFFCFD3DA, opacityAlpha * 0.14f));
-        surface.drawRect(mat, 7f, 5f, 20f, 20f, 3f, ColorUtil.withAlphaFloat(0xFF24262A, alpha * 0.78f));
-        presentedPortrait.draw(mat, target, 8f, 6f, 18f, 2.5f, alpha);
-
-        float right = WORLD_CARD_WIDTH - 7f;
-        float nameX = 33f;
-        int health = (int) Math.ceil(Math.max(0f, target.getHealth()));
-        String healthText = Integer.toString(health);
-        String absorptionText = display.absorption > 0f ? "+" + (int) Math.ceil(display.absorption) : "";
-        float hpFont = 10.5f;
-        float hintFont = 7.8f;
-        float hpWidth = Fonts.b.a(healthText, hpFont);
-        float suffixWidth = Fonts.sfRegular.a("hp", hintFont);
-        float extraWidth = absorptionText.isEmpty() ? 0f : Fonts.b.a(absorptionText, hintFont) + 4f;
-        float hpX = right - hpWidth - suffixWidth - extraWidth - 2f;
-        hpRolling.update(health);
-        hpRolling.render(mat, hpX, 6.2f, hpFont, ColorUtil.withAlphaFloat(0xFFF4F5F7, alpha), 1f);
-        Fonts.sfRegular.a(mat, "hp", hpX + hpWidth + 2f, 8.3f, hintFont, ColorUtil.withAlphaFloat(0xFFA2A8B0, alpha));
-        if (!absorptionText.isEmpty()) {
-            Fonts.b.a(mat, absorptionText, right - extraWidth + 4f, 8.3f, hintFont,
-                    ColorUtil.withAlphaFloat(0xFFF3C87C, alpha));
-        }
-
-        String name = target.getName().getString();
-        if (egg.client.module.misc.Globals.isEggUser(target)) name = "🥚 " + name;
-        float nameWidth = hpX - nameX - 5f;
-        if (Fonts.b.a(name, hpFont) > nameWidth) {
-            int end = name.length();
-            float textWidth = nameWidth - Fonts.b.a("…", hpFont);
-            while (end > 0 && Fonts.b.a(name.substring(0, end), hpFont) > textWidth) {
-                end = name.offsetByCodePoints(end, -1);
-            }
-            name = name.substring(0, end) + "…";
-        }
-        Fonts.b.a(mat, name, nameX, 6.2f, hpFont, ColorUtil.withAlphaFloat(0xFFF4F5F7, alpha));
-        float distance = Math.round(client.player.distanceTo(target) * 10f) / 10f;
-        Fonts.sfRegular.a(mat, distance + " м", nameX, 18.3f, hintFont, ColorUtil.withAlphaFloat(0xFFA2A8B0, alpha));
-
-        float trackX = 7f;
-        float trackY = 28f;
-        float trackW = right - trackX;
-        float total = display.maxHealth + visualAbsorption;
-        float healthW = trackW * Math.clamp(visualHp / total, 0f, 1f);
-        float ghostW = trackW * Math.clamp(ghostHp / total, 0f, 1f);
-        float absorptionW = trackW * Math.clamp(visualAbsorption / total, 0f, 1f);
-        int accent = ColorUtil.interpolate(Theme.getAccent(), 0xFFF4F7ED, 0.4f);
-        surface.drawRect(mat, trackX, trackY, trackW, 1.7f, 0.8f, ColorUtil.withAlphaFloat(0xFFCED2D9, alpha * 0.24f));
-        if (ghostBar.get() && ghostW > healthW) {
-            surface.drawRect(mat, trackX, trackY, ghostW, 1.7f, 0.8f, ColorUtil.withAlphaFloat(accent, alpha * 0.47f));
-        }
-        if (healthW > 0.05f) {
-            surface.drawRect(mat, trackX, trackY, healthW, 1.7f, 0.8f, ColorUtil.withAlphaFloat(accent, alpha));
-        }
-        if (absorptionW > 0.05f) {
-            surface.drawRect(mat, trackX + healthW, trackY, absorptionW, 1.7f, 0.8f, ColorUtil.withAlphaFloat(0xFFF3C87C, alpha));
-        }
-
-        updateEatState(target, display.dt, client);
-        ItemStack[] equipment = {
-                target.getEquippedStack(EquipmentSlot.HEAD), target.getEquippedStack(EquipmentSlot.CHEST),
-                target.getEquippedStack(EquipmentSlot.LEGS), target.getEquippedStack(EquipmentSlot.FEET),
-                target.getMainHandStack(), target.getOffHandStack()
-        };
-        boolean eating = smoothEatProgress > 0.02f && !lastEatStack.isEmpty();
-        boolean hasItems = eating;
-        for (ItemStack stack : equipment) hasItems |= !stack.isEmpty();
-        if (hasItems) {
-            surface.drawGradient(mat, 0f, 35.5f, WORLD_CARD_WIDTH, 14.5f, 3.5f, shadeTop, shadeTop, shadeBottom, shadeBottom);
-        }
-        if (eating) {
-            String timer = String.format(Locale.ROOT, "%.1f с", eatTimerSeconds);
-            Fonts.sfRegular.a(mat, timer, right - Fonts.sfRegular.a(timer, hintFont), 39.5f,
-                    hintFont, ColorUtil.withAlphaFloat(0xFFF3C87C, alpha * smoothEatProgress));
-        }
-        renderDamageParticles(target, MODE_WORLD, mat, alpha, display.dt, trackX + healthW, trackY + 0.85f);
-        DrawBatcher.flushPending();
-
-        float itemX = 12f;
-        for (int i = 0; i < equipment.length; i++) {
-            if (i == 4 && itemX > 12f) itemX += 4f;
-            ItemStack stack = equipment[i];
-            if (!stack.isEmpty()) {
-                drawWorldItem(context, client, stack, itemX, 42.5f, 0.66f * alpha, true);
-                itemX += 15f;
-            }
-        }
-        if (eating) {
-            drawWorldItem(context, client, lastEatStack, 107f, 42.5f, 0.60f * alpha * smoothEatProgress, false);
-        }
-        matrices.popMatrix();
-    }
-
-    private void drawWorldItem(DrawContext context, MinecraftClient client, ItemStack stack, float x, float y,
-                               float scale, boolean showOverlay) {
-        var matrices = context.getMatrices();
-        matrices.pushMatrix();
-        matrices.translate(x, y);
-        matrices.scale(scale, scale);
-        context.drawItem(stack, -8, -8);
-        if (showOverlay) {
-            String durability = null;
-            if (showDurabilityPercent.get() && stack.isDamaged() && stack.getMaxDamage() > 0) {
-                durability = Math.round(100f * (1f - (float) stack.getDamage() / stack.getMaxDamage())) + "%";
-            }
-            context.drawStackOverlay(client.textRenderer, stack, -8, -8, durability);
-        }
-        matrices.popMatrix();
-    }
-
     private void renderCard(DrawContext context, LivingEntity target, float x, float y, float w, float h,
                             float radius, float scale, float alpha, float maxHp, float absorption, float dt) {
         Matrix3x2f mat = null;
@@ -497,7 +369,7 @@ public class TargetHUD extends Module {
         int shadowColor = ColorUtil.rgba(0, 0, 0, shadowAlpha);
 
         Draw2DProcessor.INSTANCE.drawGlow(mat, x, y, w, h, radius, shadowColor, 6.0f);
-        Draw2DProcessor.INSTANCE.drawPanelBlur(mat, x, y, w, h, radius, alpha);
+        if (!HudCaptureSurface.isActive()) Draw2DProcessor.INSTANCE.drawPanelBlur(mat, x, y, w, h, radius, alpha);
         Draw2DProcessor.INSTANCE.drawRect(mat, x, y, w, h, radius, bgColor);
         Draw2DProcessor.INSTANCE.drawOutline(mat, x, y, w, h, radius, 0.8f, borderColor);
 
@@ -822,7 +694,33 @@ public class TargetHUD extends Module {
             Draw2DProcessor.INSTANCE.drawGradient(mat, absX, barY, absW, barH, barRadius, goldCol1, goldCol2, goldCol1, goldCol2);
         }
 
-        renderDamageParticles(target, STYLE_CLASSIC, mat, alpha, dt, tipX, tipY);
+        float curActualHp = target.getHealth();
+        int curHurt = target.hurtTime;
+        if (lastDamageTarget != target || lastKnownHp < 0.0f) {
+            lastDamageTarget = target;
+            lastKnownHp = curActualHp;
+            lastHurtTime = curHurt;
+        } else {
+            float diff = lastKnownHp - curActualHp;
+            boolean damaged = diff > 0.01f || (curHurt > 0 && lastHurtTime == 0);
+            if (damaged && hitParticles.get()) {
+                spawnDamageParticles(tipX, tipY, Math.max(diff, 1.0f));
+            }
+            lastKnownHp = curActualHp;
+            lastHurtTime = curHurt;
+        }
+
+        if (!particles.isEmpty()) {
+            final float deltaSec = dt;
+            particles.removeIf(p -> !p.update(deltaSec));
+            if (hitParticles.get()) {
+                for (HitParticle p : particles) {
+                    p.render(mat, alpha);
+                }
+            } else {
+                particles.clear();
+            }
+        }
 
         DrawBatcher.flushPending();
         if (customScale) {
@@ -866,12 +764,12 @@ public class TargetHUD extends Module {
         float infoR = 7.5f;
 
         Draw2DProcessor.INSTANCE.drawGlow(mat, x, y, headBoxSize, headBoxSize, headBoxR, shadowColor, 5.5f);
-        Draw2DProcessor.INSTANCE.drawPanelBlur(mat, x, y, headBoxSize, headBoxSize, headBoxR, alpha);
+        if (!HudCaptureSurface.isActive()) Draw2DProcessor.INSTANCE.drawPanelBlur(mat, x, y, headBoxSize, headBoxSize, headBoxR, alpha);
         Draw2DProcessor.INSTANCE.drawRect(mat, x, y, headBoxSize, headBoxSize, headBoxR, bgColor);
         Draw2DProcessor.INSTANCE.drawOutline(mat, x, y, headBoxSize, headBoxSize, headBoxR, 0.8f, borderColor);
 
         Draw2DProcessor.INSTANCE.drawGlow(mat, infoX, y, infoW, h, infoR, shadowColor, 5.5f);
-        Draw2DProcessor.INSTANCE.drawPanelBlur(mat, infoX, y, infoW, h, infoR, alpha);
+        if (!HudCaptureSurface.isActive()) Draw2DProcessor.INSTANCE.drawPanelBlur(mat, infoX, y, infoW, h, infoR, alpha);
         Draw2DProcessor.INSTANCE.drawRect(mat, infoX, y, infoW, h, infoR, bgColor);
         Draw2DProcessor.INSTANCE.drawOutline(mat, infoX, y, infoW, h, infoR, 0.8f, borderColor);
 
@@ -1037,7 +935,33 @@ public class TargetHUD extends Module {
             }
         }
 
-        renderDamageParticles(target, STYLE_SPLIT, mat, alpha, dt, hpPillX + hpPillW * 0.5f, topY + pillH * 0.5f);
+        float curActualHp = target.getHealth();
+        int curHurt = target.hurtTime;
+        if (lastDamageTarget != target || lastKnownHp < 0.0f) {
+            lastDamageTarget = target;
+            lastKnownHp = curActualHp;
+            lastHurtTime = curHurt;
+        } else {
+            float diff = lastKnownHp - curActualHp;
+            boolean damaged = diff > 0.01f || (curHurt > 0 && lastHurtTime == 0);
+            if (damaged && hitParticles.get()) {
+                spawnDamageParticles(hpPillX + hpPillW * 0.5f, topY + pillH * 0.5f, Math.max(diff, 1.0f));
+            }
+            lastKnownHp = curActualHp;
+            lastHurtTime = curHurt;
+        }
+
+        if (!particles.isEmpty()) {
+            final float deltaSec = dt;
+            particles.removeIf(p -> !p.update(deltaSec));
+            if (hitParticles.get()) {
+                for (HitParticle p : particles) {
+                    p.render(mat, alpha);
+                }
+            } else {
+                particles.clear();
+            }
+        }
 
         DrawBatcher.flushPending();
 
@@ -1143,33 +1067,6 @@ public class TargetHUD extends Module {
                 lastEatStack = ItemStack.EMPTY;
                 eatTimerSeconds = 0.0f;
             }
-        }
-    }
-
-    private void renderDamageParticles(LivingEntity target, String layout, Matrix3x2f mat, float alpha, float dt,
-                                       float tipX, float tipY) {
-        float health = target.getHealth();
-        int hurt = target.hurtTime;
-        if (!layout.equals(lastParticleLayout)) {
-            lastParticleLayout = layout;
-            particles.clear();
-            lastDamageTarget = null;
-        }
-        if (lastDamageTarget == target && lastKnownHp >= 0f && hitParticles.get()) {
-            float damage = lastKnownHp - health;
-            if (damage > 0.01f || (hurt > 0 && lastHurtTime == 0)) {
-                spawnDamageParticles(tipX, tipY, Math.max(damage, 1f));
-            }
-        }
-        lastDamageTarget = target;
-        lastKnownHp = health;
-        lastHurtTime = hurt;
-
-        if (hitParticles.get()) {
-            particles.removeIf(particle -> !particle.update(dt));
-            for (HitParticle particle : particles) particle.render(mat, alpha);
-        } else {
-            particles.clear();
         }
     }
 
@@ -1343,7 +1240,7 @@ public class TargetHUD extends Module {
 
         var bounds = new HudSnapHelper.HudElementBounds("target", lastRenderX, lastRenderY, lastRenderW, lastRenderH);
         int scalePercent = Math.round(hudScale.getValueFloat() * 100.0f);
-        if (dragging && !mode.is(MODE_SCREEN)) dragging = false;
+        if (dragging && !mode.is("Экран")) dragging = false;
         if (dragging) {
             mouseDragged(mouseX, mouseY);
             HudSnapHelper.renderDragOverlay(bounds, currentSnap, screenW, screenH, scalePercent);
@@ -1388,7 +1285,7 @@ public class TargetHUD extends Module {
             if (button == 1) {
                 contextMenu.openSmart("target", lastRenderX, lastRenderY, lastRenderW, lastRenderH, (float) mx, (float) my, hudScale.getValueFloat());
                 return true;
-            } else if (button == 0 && mode.is(MODE_SCREEN)) {
+            } else if (button == 0 && mode.is("Экран")) {
                 this.dragging = true;
                 this.dragOffsetX = (float) mx - lastRenderX;
                 this.dragOffsetY = (float) my - lastRenderY;
@@ -1417,7 +1314,7 @@ public class TargetHUD extends Module {
     }
 
     public void mouseDragged(double mx, double my) {
-        if (this.dragging && mode.is(MODE_SCREEN)) {
+        if (this.dragging && mode.is("Экран")) {
             MinecraftClient mc = MinecraftClient.getInstance();
             if (mc == null || mc.getWindow() == null) return;
             float screenW = mc.getWindow().getScaledWidth();
