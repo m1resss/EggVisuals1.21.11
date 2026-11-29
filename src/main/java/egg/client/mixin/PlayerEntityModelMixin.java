@@ -3,11 +3,13 @@ package egg.client.mixin;
 import egg.client.module.ModuleManager;
 import egg.client.module.misc.Fun;
 import egg.client.render.BedrockRunState;
+import egg.client.render.WalkAnimationHelper;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.model.ModelPart;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
 import net.minecraft.client.render.entity.model.PlayerEntityModel;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
+import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.util.Arm;
 import net.minecraft.util.math.MathHelper;
 import org.spongepowered.asm.mixin.Final;
@@ -77,5 +79,11 @@ public abstract class PlayerEntityModelMixin extends BipedEntityModel<PlayerEnti
                 this.leftSleeve.roll = 0.0f;
             }
         }
+        WalkAnimationHelper.syncPlayerOverlays((PlayerEntityModel) (Object) this);
+    }
+
+    @Inject(method = "setArmAngle(Lnet/minecraft/client/render/entity/state/PlayerEntityRenderState;Lnet/minecraft/util/Arm;Lnet/minecraft/client/util/math/MatrixStack;)V", at = @At("RETURN"))
+    private void egg$applyBentArmToItem(PlayerEntityRenderState state, Arm arm, MatrixStack matrices, CallbackInfo ci) {
+        WalkAnimationHelper.applyBentArmToItem(this.getArm(arm), matrices);
     }
 }

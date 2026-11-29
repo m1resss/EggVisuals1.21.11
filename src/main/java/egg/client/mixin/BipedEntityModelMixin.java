@@ -3,6 +3,7 @@ package egg.client.mixin;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import egg.client.module.render.KillEffect;
 import egg.client.render.BedrockRunState;
+import egg.client.render.WalkAnimationHelper;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
 import net.minecraft.client.render.entity.state.BipedEntityRenderState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,8 +19,14 @@ public class BipedEntityModelMixin {
         return amplitude * BedrockRunState.strideScale(state);
     }
 
+    @Inject(method = "setAngles(Lnet/minecraft/client/render/entity/state/BipedEntityRenderState;)V", at = @At("HEAD"))
+    private void egg$clearWalkBends(BipedEntityRenderState state, CallbackInfo ci) {
+        WalkAnimationHelper.clearBends((BipedEntityModel<?>) (Object) this);
+    }
+
     @Inject(method = "setAngles(Lnet/minecraft/client/render/entity/state/BipedEntityRenderState;)V", at = @At("RETURN"))
     private void egg$applyShahedWalkPose(BipedEntityRenderState state, CallbackInfo ci) {
+        WalkAnimationHelper.applyBiped(state, (BipedEntityModel<?>) (Object) this);
         KillEffect.applyShahedPose(state, (BipedEntityModel<?>) (Object) this);
     }
 }

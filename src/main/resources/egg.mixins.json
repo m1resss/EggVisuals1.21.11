@@ -53,6 +53,7 @@
     "PlayerEntityRendererMixin",
     "PlayerEntityRenderStateMixin",
     "BipedEntityModelMixin",
+    "ModelPartMixin",
     "PlayerEntityModelMixin",
     "FogRendererMixin",
     "ItemModelManagerMixin",
