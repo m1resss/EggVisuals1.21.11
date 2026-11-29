@@ -261,7 +261,7 @@ public class NameTags extends Module {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.world == null || mc.player == null) return;
 
-        float tickDelta = tickCounter != null ? tickCounter.getTickProgress(false) : 1.0f;
+        float tickDelta = tickCounter != null ? tickCounter.getTickProgress(true) : 1.0f;
         long nowNanos = System.nanoTime();
         float dt = (lastFrameNanos == 0L) ? 0.016f : MathHelper.clamp((nowNanos - lastFrameNanos) / 1_000_000_000.0f, 0.001f, 0.05f);
         lastFrameNanos = nowNanos;
@@ -295,15 +295,9 @@ public class NameTags extends Module {
             PlayerTagState state = stateMap.computeIfAbsent(player.getUuid(), u -> new PlayerTagState());
             state.lastSeenTime = nowMs;
 
-            if (!state.smoothInit || Math.abs(state.smoothX - scratchScreenPos.x) > 120.0f || Math.abs(state.smoothY - scratchScreenPos.y) > 120.0f) {
-                state.smoothX = scratchScreenPos.x;
-                state.smoothY = scratchScreenPos.y;
-                state.smoothInit = true;
-            } else {
-                float smoothSpeed = Math.min(1.0f, dt * 45.0f);
-                state.smoothX = MathHelper.lerp(smoothSpeed, state.smoothX, scratchScreenPos.x);
-                state.smoothY = MathHelper.lerp(smoothSpeed, state.smoothY, scratchScreenPos.y);
-            }
+            state.smoothX = scratchScreenPos.x;
+            state.smoothY = scratchScreenPos.y;
+            state.smoothInit = true;
 
             renderSingleTag(context, mc, player, state, dist);
         }

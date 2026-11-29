@@ -21,6 +21,10 @@ public final class ProjectionUtil {
     private static Frustum frustum;
     private static final Vector4f workVec4 = new Vector4f();
 
+    public static boolean hasValidMatrices() {
+        return matricesValid;
+    }
+
     public static void updateMatrices(Matrix4f matrix4f, Matrix4f matrix4f2) {
         modelViewMatrix.set(matrix4f);
         projectionMatrix.set(matrix4f2);

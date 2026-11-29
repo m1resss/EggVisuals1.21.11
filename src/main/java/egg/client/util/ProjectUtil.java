@@ -32,14 +32,32 @@ public final class ProjectUtil {
         return toScreen(x, y, z, mc.getRenderTickCounter().getTickProgress(true), out);
     }
 
+    private static final org.joml.Vector4f WORK_CLIP = new org.joml.Vector4f();
+
     public static boolean toScreen(double x, double y, double z, float tickDelta, Vector2f out) {
         MinecraftClient mc = mc();
-        if (mc == null || mc.getEntityRenderDispatcher() == null || mc.gameRenderer == null) {
+        if (mc == null || mc.getWindow() == null || mc.getEntityRenderDispatcher() == null || mc.gameRenderer == null) {
+            lastScale = 0.0f;
             out.set(Float.MAX_VALUE, Float.MAX_VALUE);
             return false;
         }
+        if (egg.client.render.shader.ProjectionUtil.hasValidMatrices()) {
+            if (!egg.client.render.shader.ProjectionUtil.worldToClip(x, y, z, WORK_CLIP)) {
+                lastScale = 0.0f;
+                out.set(Float.MAX_VALUE, Float.MAX_VALUE);
+                return false;
+            }
+            float invW = 1.0f / WORK_CLIP.w;
+            float sw = mc.getWindow().getScaledWidth();
+            float sh = mc.getWindow().getScaledHeight();
+            out.set((WORK_CLIP.x * invW + 1.0f) * 0.5f * sw, (1.0f - WORK_CLIP.y * invW) * 0.5f * sh);
+            float scaleFactor = Math.max(1.0f, (float) mc.getWindow().getScaleFactor());
+            lastScale = Math.abs(egg.client.render.shader.ProjectionUtil.getPixelsPerBlock(Math.abs(WORK_CLIP.w)) / scaleFactor);
+            return true;
+        }
         Camera camera = mc.getEntityRenderDispatcher().camera;
         if (camera == null) {
+            lastScale = 0.0f;
             out.set(Float.MAX_VALUE, Float.MAX_VALUE);
             return false;
         }
@@ -90,10 +108,15 @@ public final class ProjectUtil {
         MinecraftClient mc = mc();
         float halfWidth = mc.getWindow().getScaledWidth() / 2.0f;
         float halfHeight = mc.getWindow().getScaledHeight() / 2.0f;
-        float scale = halfHeight / (result.z * (float) Math.tan(Math.toRadians(fov / 2.0d)));
+        float tanHalfFov = (float) Math.tan(Math.toRadians(fov / 2.0d));
+        float scaleY = halfHeight / (result.z * tanHalfFov);
+        float windowAspect = halfHeight > 0.0f ? (halfWidth / halfHeight) : (16.0f / 9.0f);
+        egg.client.module.render.AspectRatio ar = egg.client.module.ModuleManager.getInstance().getModule(egg.client.module.render.AspectRatio.class);
+        float targetAspect = (ar != null && ar.isEnabled()) ? ar.getRatio() : windowAspect;
+        float scaleX = scaleY * (windowAspect / Math.max(0.01f, targetAspect));
         if (result.z < 0.0f) {
-            lastScale = Math.abs(scale);
-            out.set((-result.x * scale) + halfWidth, (result.y * scale) + halfHeight);
+            lastScale = Math.abs(scaleY);
+            out.set((-result.x * scaleX) + halfWidth, (result.y * scaleY) + halfHeight);
             return true;
         }
         lastScale = 0.0f;
