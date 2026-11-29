@@ -24,7 +24,7 @@ import net.minecraft.util.math.Vec3d;
 import java.util.function.Consumer;
 
 public final class WorldTargetHudRenderer {
-    private static final float WORLD_PIXEL = 0.0122f;
+    private static final float WORLD_PIXEL = 0.0132f;
     public static final int PADDING = 24;
     private static final RenderPipeline PANEL = RenderPipelines.register(
             RenderPipeline.builder()
@@ -61,11 +61,11 @@ public final class WorldTargetHudRenderer {
     }
 
     public void render(Camera camera, float tickDelta, LivingEntity target, int width, int height,
-                       float scale, float alpha, Consumer<DrawContext> draw) {
+                       float scale, float revealScale, float alpha, Consumer<DrawContext> draw) {
         if (!camera.isReady() || alpha < 0.02f) return;
         Vec3d targetPos = new Vec3d(
                 MathHelper.lerp(tickDelta, target.lastRenderX, target.getX()),
-                MathHelper.lerp(tickDelta, target.lastRenderY, target.getY()) + target.getHeight() * 0.72,
+                MathHelper.lerp(tickDelta, target.lastRenderY, target.getY()) + target.getHeight() * 0.64,
                 MathHelper.lerp(tickDelta, target.lastRenderZ, target.getZ()));
         Vec3d eye = camera.getCameraPos();
         if (attached != target) {
@@ -75,14 +75,14 @@ public final class WorldTargetHudRenderer {
             right = new Vec3d(front.z, 0, -front.x);
         }
 
-        float unit = WORLD_PIXEL * scale;
-        double separation = target.getWidth() * 0.5 + 0.28 + width * unit * 0.5;
-        Vec3d center = targetPos.add(right.multiply(separation)).add(front.multiply(0.07)).subtract(eye);
+        double separation = target.getWidth() * 0.5 + 0.29 + width * WORLD_PIXEL * scale * 0.5;
+        Vec3d center = targetPos.subtract(right.multiply(separation)).add(front.multiply(0.04)).subtract(eye);
         if (center.dotProduct(front) > -0.04) return;
 
         int canvasWidth = width + PADDING * 2;
         int canvasHeight = height + PADDING * 2;
         var framebuffer = surface.capture(canvasWidth, canvasHeight, draw);
+        float unit = WORLD_PIXEL * scale * revealScale;
         Vec3d across = right.multiply(canvasWidth * unit * 0.5);
         float halfHeight = canvasHeight * unit * 0.5f;
         int color = ColorUtil.withAlphaFloat(0xFFFFFFFF, alpha);
