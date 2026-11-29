@@ -10,6 +10,7 @@ import egg.client.render.world.AshKillRenderer;
 import egg.client.render.world.GroundFormRenderer;
 import egg.client.render.world.IceFreezeKillRenderer;
 import egg.client.render.world.KillModelPass;
+import egg.client.render.world.LegoKillRenderer;
 import egg.client.render.world.ShahedKillRenderer;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
 import egg.client.ui.theme.Theme;
@@ -73,11 +74,12 @@ public class KillEffect extends Module {
     private static final String GROUND_FORM = "Врос в мир";
     private static final String ICE = "Лед";
     private static final String ASH = "Пепел";
+    private static final String LEGO = "Лего";
     private static final String SHAHED = "Шахед";
     private static final long ASCENSION_DURATION = 1_650_000_000L;
 
     private final ModeSetting mode = new ModeSetting("Эффект", "Бабочки", "Тип эффекта при смерти противника",
-            "Бабочки", "Стекло", ASCENSION, GROUND_FORM, ICE, ASH, SHAHED) {
+            "Бабочки", "Стекло", ASCENSION, GROUND_FORM, ICE, ASH, LEGO, SHAHED) {
         @Override
         public void set(String value) {
             super.set("Лед1".equals(value) || "Лед2".equals(value) ? ICE : ASH.equalsIgnoreCase(value) ? ASH : value);
@@ -110,6 +112,7 @@ public class KillEffect extends Module {
     private final KillModelPass killModel = new KillModelPass();
     private final IceFreezeKillRenderer iceFreeze = new IceFreezeKillRenderer(killModel);
     private final AshKillRenderer ash = new AshKillRenderer(killModel);
+    private final LegoKillRenderer lego = new LegoKillRenderer(killModel);
     private final ShahedKillRenderer shahed = new ShahedKillRenderer();
     private final List<ButterflySwarmInstance> butterflySwarms = new ArrayList<>();
     private final List<DeathGlassShard> particles = new ArrayList<>();
@@ -366,13 +369,15 @@ public class KillEffect extends Module {
     }
 
     private boolean isMaterialEffect() {
-        return mode.is(ICE) || mode.is(ASH);
+        return mode.is(ICE) || mode.is(ASH) || mode.is(LEGO);
     }
 
     private void spawnMaterialEffect(Entity entity, Vec3d position, double height, double width, EntityRenderState model) {
         boolean spawned = mode.is(ASH)
                 ? ash.spawn(mc, position, height, width, model, sound.isEnabled(), shahedFireColor.get())
-                : iceFreeze.spawn(mc, position, height, width, model, sound.isEnabled());
+                : (mode.is(LEGO)
+                ? lego.spawn(mc, entity, position, height, width, model, sound.isEnabled())
+                : iceFreeze.spawn(mc, position, height, width, model, sound.isEnabled()));
         if (spawned && entity != null) {
             hiddenOriginals.put(entity, System.nanoTime());
         }
@@ -709,12 +714,14 @@ public class KillEffect extends Module {
         if (!isEnabled()) return;
         iceFreeze.render(matrices, camera, tickDelta, immediate, camPos, sound.isEnabled());
         ash.render(mc, matrices, camera, camPos, sound.isEnabled());
+        lego.render(matrices, camera, tickDelta, camPos, sound.isEnabled());
         shahed.renderWorld3D(mc, matrices, camera, immediate, camPos);
     }
 
     private void clearMaterialEffects() {
         iceFreeze.clear();
         ash.clear();
+        lego.clear();
         shahed.clear();
         killModel.clear();
     }

@@ -353,6 +353,7 @@ public final class Pipelines {
 
     public static final RenderPipeline ICE_FREEZE = killModel("ice_freeze", true);
     public static final RenderPipeline ASH_MODEL = killModel("ash_model", true);
+    public static final RenderPipeline LEGO_MORPH = killModel("lego_morph", true);
 
     private static RenderPipeline killModel(String name, boolean depthWrite) {
         return register(RenderPipeline.builder()
@@ -399,6 +400,21 @@ public final class Pipelines {
             .withDepthWrite(false)
             .withCull(false)
             .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, DrawMode.QUADS)
+            .build()
+    );
+
+    public static final RenderPipeline LEGO_FIGURE = register(
+        RenderPipeline.builder()
+            .withLocation(Identifier.of(EggClient.MOD_ID, "pipeline/lego_figure"))
+            .withVertexShader(Identifier.of(EggClient.MOD_ID, "core/world/lego_figure"))
+            .withFragmentShader(Identifier.of(EggClient.MOD_ID, "core/world/lego_figure"))
+            .withUniform("DynamicTransforms", UniformType.UNIFORM_BUFFER)
+            .withUniform("Projection", UniformType.UNIFORM_BUFFER)
+            .withBlend(BlendFunction.TRANSLUCENT)
+            .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+            .withDepthWrite(true)
+            .withCull(true)
+            .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR_NORMAL, DrawMode.QUADS)
             .build()
     );
 
