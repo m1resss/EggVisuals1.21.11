@@ -128,6 +128,7 @@ public class ModuleManager {
 
         register(new egg.client.module.misc.Globals());
         register(new egg.client.module.misc.Fun());
+        register(new egg.client.module.misc.FakePlayer());
 
         register(new egg.client.module.render.WorldTweaks());
 

@@ -4,6 +4,7 @@ import egg.client.cosmetic.SnowLeopardCompanion;
 import egg.client.module.ModuleManager;
 import egg.client.module.combat.NoFriendDamage;
 import egg.client.module.combat.ShiftTAP;
+import egg.client.module.misc.FakePlayer;
 import egg.client.module.render.DamageNumbers;
 import egg.client.module.render.Hitmarker;
 import net.minecraft.client.network.ClientPlayerInteractionManager;
@@ -64,6 +65,13 @@ public class ClientPlayerInteractionManagerMixin {
         DamageNumbers damageNumbers = ModuleManager.getInstance().getModule(DamageNumbers.class);
         if (damageNumbers != null && damageNumbers.isEnabled()) {
             damageNumbers.onAttack(player, target);
+        }
+
+        FakePlayer fakePlayer = ModuleManager.getInstance().getModule(FakePlayer.class);
+        if (fakePlayer != null && fakePlayer.isFakeEntity(target)) {
+            fakePlayer.handlePlayerAttack(player);
+            player.resetTicksSince();
+            ci.cancel();
         }
     }
 }
