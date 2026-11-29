@@ -24,8 +24,8 @@ void main() {
     float ao = 1.0;
 
     if (texCoord.x >= -0.02 && texCoord.x <= 1.02) {
-        float fx = (texCoord.x - 0.5) * 9.2;
-        float fy = (texCoord.y - 0.5) * 2.25;
+        float fx = (texCoord.x - 0.5) * 7.6;
+        float fy = (texCoord.y - 0.48) * 2.05;
 
         vec2 eyeDelta = vec2((abs(fx) - 0.34) * 1.18, (fy - 0.13) * 0.86);
         float eyeDist = length(eyeDelta);

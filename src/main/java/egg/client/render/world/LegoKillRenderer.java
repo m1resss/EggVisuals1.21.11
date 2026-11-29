@@ -203,7 +203,7 @@ public final class LegoKillRenderer {
     private void emitAssembledFigure(BufferBuilder mesh, LegoEffect effect, float age, Vec3d camPos) {
         float tMorph = MathHelper.clamp(age / MORPH_END_SEC, 0.0f, 1.0f);
         float front = MathHelper.lerp(smooth(tMorph), -0.08f, 1.24f);
-        float figureScale = effect.height * (1.66f / 1.80f);
+        float figureScale = figureScaleFor(effect.height);
         float settle = smooth(MathHelper.clamp((age - 0.65f) / 0.55f, 0.0f, 1.0f));
 
         Vector3f basePos = new Vector3f(
@@ -269,19 +269,19 @@ public final class LegoKillRenderer {
     }
 
     private void emitBaseplate(BufferBuilder mesh, Vector3f origin, Quaternionf rot, float s, int plateColor, int studColor, float alpha) {
-        emitChamferedBox(mesh, origin, rot, 0.0f, 0.034f * s, 0.0f, 0.38f * s, 0.034f * s, 0.27f * s, 0.012f * s, plateColor, alpha, 0.88f);
-        float[] sx = {-0.23f, 0.0f, 0.23f};
-        float[] sz = {-0.16f, 0.16f};
+        emitChamferedBox(mesh, origin, rot, 0.0f, 0.028f * s, 0.0f, 0.34f * s, 0.028f * s, 0.24f * s, 0.010f * s, plateColor, alpha, 0.88f);
+        float[] sx = {-0.205f, 0.0f, 0.205f};
+        float[] sz = {-0.145f, 0.145f};
         for (float px : sx) {
             for (float pz : sz) {
-                emitStud(mesh, origin, rot, px * s, 0.068f * s, pz * s, 0.064f * s, 0.034f * s, studColor, alpha);
+                emitStud(mesh, origin, rot, px * s, 0.056f * s, pz * s, 0.056f * s, 0.028f * s, studColor, alpha);
             }
         }
     }
 
     private void emitPelvis(BufferBuilder mesh, Vector3f origin, Quaternionf rot, float s, int beltColor, float alpha) {
         emitChamferedBox(mesh, origin, rot, 0.0f, 0.625f * s, 0.0f, 0.212f * s, 0.042f * s, 0.108f * s, 0.010f * s, beltColor, alpha, 0.85f);
-        emitChamferedBox(mesh, origin, rot, 0.0f, 0.515f * s, 0.0f, 0.018f * s, 0.095f * s, 0.096f * s, 0.004f * s, beltColor, alpha, 0.72f);
+        emitChamferedBox(mesh, origin, rot, 0.0f, 0.545f * s, 0.0f, 0.018f * s, 0.060f * s, 0.082f * s, 0.004f * s, beltColor, alpha, 0.72f);
     }
 
     private void emitLeg(BufferBuilder mesh, Vector3f origin, Quaternionf rot, float s, float cx, int legColor, float alpha) {
@@ -339,21 +339,21 @@ public final class LegoKillRenderer {
 
     private void emitHeadLocal(BufferBuilder mesh, Vector3f pos, Quaternionf rot, float s, int skinColor, int helmetColor, float alpha) {
         int segs = 24;
-        float r = 0.148f * s;
-        float rNeck = 0.088f * s;
-        float rCrown = 0.096f * s;
-        float rStud = 0.072f * s;
+        float r = 0.162f * s;
+        float rNeck = 0.094f * s;
+        float rCrown = 0.104f * s;
+        float rStud = 0.076f * s;
 
-        emitCylinderY(mesh, pos, rot, 0.0f, 0.0f, 0.036f * s, 0.0f, rNeck, r, segs, skinColor, alpha, false, 0.85f);
-        emitCylinderY(mesh, pos, rot, 0.0f, 0.036f * s, 0.278f * s, 0.0f, r, r, segs, skinColor, alpha, true, 1.0f);
-        emitCylinderY(mesh, pos, rot, 0.0f, 0.278f * s, 0.324f * s, 0.0f, r, rCrown, segs, skinColor, alpha, false, 0.96f);
-        emitDiscY(mesh, pos, rot, 0.324f * s, rStud * 0.92f, rCrown, segs, skinColor, alpha, false);
-        emitStud(mesh, pos, rot, 0.0f, 0.324f * s, 0.0f, rStud, 0.054f * s, skinColor, alpha);
+        emitCylinderY(mesh, pos, rot, 0.0f, 0.0f, 0.032f * s, 0.0f, rNeck, r, segs, skinColor, alpha, false, 0.85f);
+        emitCylinderY(mesh, pos, rot, 0.0f, 0.032f * s, 0.252f * s, 0.0f, r, r, segs, skinColor, alpha, true, 1.0f);
+        emitCylinderY(mesh, pos, rot, 0.0f, 0.252f * s, 0.294f * s, 0.0f, r, rCrown, segs, skinColor, alpha, false, 0.96f);
+        emitDiscY(mesh, pos, rot, 0.294f * s, rStud * 0.92f, rCrown, segs, skinColor, alpha, false);
+        emitStud(mesh, pos, rot, 0.0f, 0.294f * s, 0.0f, rStud, 0.048f * s, skinColor, alpha);
 
         if ((helmetColor & 0xFF000000) != 0 && helmetColor != skinColor) {
-            emitCylinderY(mesh, pos, rot, 0.0f, 0.236f * s, 0.308f * s, 0.0f, r * 1.035f, rCrown * 1.02f, segs, helmetColor, alpha, false, 0.95f);
-            emitDiscY(mesh, pos, rot, 0.236f * s, r, r * 1.035f, segs, helmetColor, alpha, true);
-            emitDiscY(mesh, pos, rot, 0.308f * s, rCrown, rCrown * 1.02f, segs, helmetColor, alpha, false);
+            emitCylinderY(mesh, pos, rot, 0.0f, 0.214f * s, 0.280f * s, 0.0f, r * 1.035f, rCrown * 1.02f, segs, helmetColor, alpha, false, 0.95f);
+            emitDiscY(mesh, pos, rot, 0.214f * s, r, r * 1.035f, segs, helmetColor, alpha, true);
+            emitDiscY(mesh, pos, rot, 0.280f * s, rCrown, rCrown * 1.02f, segs, helmetColor, alpha, false);
         }
     }
 
@@ -705,7 +705,7 @@ public final class LegoKillRenderer {
     }
 
     private void shatterFigure(MinecraftClient client, LegoEffect effect, boolean playSound) {
-        float figureScale = effect.height * (1.66f / 1.80f);
+        float figureScale = figureScaleFor(effect.height);
         float yawRad = (float) Math.toRadians(-effect.yaw);
         Quaternionf rootRot = new Quaternionf().rotationY(yawRad);
 
@@ -989,6 +989,10 @@ public final class LegoKillRenderer {
         int g = Math.max(12, (int) (((argb >>> 8) & 0xFF) * factor));
         int b = Math.max(12, (int) ((argb & 0xFF) * factor));
         return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    private static float figureScaleFor(float entityHeight) {
+        return entityHeight * 0.50f;
     }
 
     private static float partAppear(float front, float startH, float endH) {
