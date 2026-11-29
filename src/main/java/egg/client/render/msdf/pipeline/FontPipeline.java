@@ -11,6 +11,7 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import egg.client.render.hud.HudCaptureSurface;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.GpuSampler;
 import net.minecraft.client.gl.RenderPipelines;
@@ -131,13 +132,13 @@ public class FontPipeline implements egg.client.render.msdf.pipeline.DrawBatcher
     private int getFixedScaledWidth() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.getWindow() == null) return 960;
-        return client.getWindow().getScaledWidth();
+        return HudCaptureSurface.width(client.getWindow().getScaledWidth());
     }
 
     private int getFixedScaledHeight() {
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.getWindow() == null) return 540;
-        return client.getWindow().getScaledHeight();
+        return HudCaptureSurface.height(client.getWindow().getScaledHeight());
     }
 
     private void ensureInitialized() {

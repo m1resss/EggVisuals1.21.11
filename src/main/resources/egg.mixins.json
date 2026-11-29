@@ -58,6 +58,7 @@
     "FogRendererMixin",
     "ItemModelManagerMixin",
     "DrawContextAccessor",
+    "GuiRendererCaptureMixin",
     "ItemRenderStateAccessor",
     "LayerRenderStateAccessor",
     "ItemCooldownManagerAccessor",

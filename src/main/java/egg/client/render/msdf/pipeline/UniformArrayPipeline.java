@@ -5,6 +5,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
+import egg.client.render.hud.HudCaptureSurface;
 import net.minecraft.client.MinecraftClient;
 import org.lwjgl.system.MemoryUtil;
 
@@ -111,8 +112,8 @@ public abstract class UniformArrayPipeline implements DrawBatcher.Batched {
 
         MinecraftClient client = MinecraftClient.getInstance();
         float guiScale = (float) (client != null && client.getWindow() != null ? client.getWindow().getScaleFactor() : 2.0);
-        float screenWidth = client != null && client.getWindow() != null ? (float) client.getWindow().getScaledWidth() : 960f;
-        float screenHeight = client != null && client.getWindow() != null ? (float) client.getWindow().getScaledHeight() : 540f;
+        float screenWidth = client != null && client.getWindow() != null ? (float) HudCaptureSurface.width(client.getWindow().getScaledWidth()) : 960f;
+        float screenHeight = client != null && client.getWindow() != null ? (float) HudCaptureSurface.height(client.getWindow().getScaledHeight()) : 540f;
 
         int endPosition = dataBuffer.position();
         dataBuffer.position(0);

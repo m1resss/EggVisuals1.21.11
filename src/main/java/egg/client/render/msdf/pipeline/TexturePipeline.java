@@ -11,6 +11,7 @@ import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import egg.client.render.hud.HudCaptureSurface;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.GpuSampler;
 import net.minecraft.client.gl.RenderPipelines;
@@ -179,8 +180,8 @@ public class TexturePipeline implements DrawBatcher.Batched {
         ensureInitialized();
 
         float guiScale = (float) (client.getWindow() != null ? client.getWindow().getScaleFactor() : 2.0);
-        float screenWidth = client.getWindow() != null ? (float) client.getWindow().getScaledWidth() : 960f;
-        float screenHeight = client.getWindow() != null ? (float) client.getWindow().getScaledHeight() : 540f;
+        float screenWidth = client.getWindow() != null ? (float) HudCaptureSurface.width(client.getWindow().getScaledWidth()) : 960f;
+        float screenHeight = client.getWindow() != null ? (float) HudCaptureSurface.height(client.getWindow().getScaledHeight()) : 540f;
 
         prepareUniformData(x, y, width, height, u0, v0, u1, v1,
                 screenWidth, screenHeight, guiScale,
@@ -243,8 +244,8 @@ public class TexturePipeline implements DrawBatcher.Batched {
         ensureInitialized();
 
         float guiScale = (float) (client.getWindow() != null ? client.getWindow().getScaleFactor() : 2.0);
-        float screenWidth = client.getWindow() != null ? (float) client.getWindow().getScaledWidth() : 960f;
-        float screenHeight = client.getWindow() != null ? (float) client.getWindow().getScaledHeight() : 540f;
+        float screenWidth = client.getWindow() != null ? (float) HudCaptureSurface.width(client.getWindow().getScaledWidth()) : 960f;
+        float screenHeight = client.getWindow() != null ? (float) HudCaptureSurface.height(client.getWindow().getScaledHeight()) : 540f;
 
         prepareUniformData(x, y, width, height, u0, v0, u1, v1,
                 screenWidth, screenHeight, guiScale,

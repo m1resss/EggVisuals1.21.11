@@ -8,6 +8,7 @@ import egg.client.module.setting.ModeSetting;
 import egg.client.module.setting.SliderSetting;
 import egg.client.render.Render2D;
 import egg.client.render.hud.HudContextMenu;
+import egg.client.render.hud.HudCaptureSurface;
 import egg.client.render.hud.HudSnapHelper;
 import egg.client.render.hud.TargetPortrait;
 import egg.client.render.msdf.Draw2DProcessor;
@@ -160,7 +161,7 @@ public class TargetHUD extends Module {
         this.smoothEatProgress = 0.0f;
         this.lastEatStack = ItemStack.EMPTY;
         this.eatTimerSeconds = 0.0f;
-        this.worldRenderer.reset();
+        this.worldRenderer.close();
         this.presentedWorld = null;
         this.currentTarget = null;
         this.presentedTarget = null;
@@ -240,15 +241,21 @@ public class TargetHUD extends Module {
             worldRenderer.reset();
             return;
         }
-        updateEatState(display.target, display.dt, mc);
         boolean split = style.is(STYLE_SPLIT);
-        worldRenderer.render(camera, consumers, tickDelta, display.target, presentedPortrait,
-                new WorldTargetHudRenderer.Style(split, hudScale.getValueFloat() * popScale(split), animAlpha,
-                        opacity.getValueFloat() / 100f, hudThemeGradient.get() ? hudGradientStrength.getValueFloat() / 100f : 0f,
-                        showDurabilityPercent.get(), hitParticles.get()),
-                new WorldTargetHudRenderer.Health(visualHp, display.maxHealth,
-                        ghostBar.get() ? ghostHp : visualHp, visualAbsorption),
-                smoothEatProgress > 0.01f ? lastEatStack : ItemStack.EMPTY);
+        int width = split ? 153 : 134;
+        int height = split ? 34 : 44;
+        int inset = WorldTargetHudRenderer.PADDING;
+        consumers.draw();
+        worldRenderer.render(camera, tickDelta, display.target, width, height,
+                hudScale.getValueFloat() * popScale(split), animAlpha, context -> {
+                    if (split) {
+                        renderSplitCard(context, display.target, inset, inset, width, height,
+                                1f, 1f, display.maxHealth, display.absorption, display.dt);
+                    } else {
+                        renderCard(context, display.target, inset, inset, width, height, 12f,
+                                1f, 1f, display.maxHealth, display.absorption, display.dt);
+                    }
+                });
     }
 
     private float popScale(boolean split) {
@@ -362,7 +369,7 @@ public class TargetHUD extends Module {
         int shadowColor = ColorUtil.rgba(0, 0, 0, shadowAlpha);
 
         Draw2DProcessor.INSTANCE.drawGlow(mat, x, y, w, h, radius, shadowColor, 6.0f);
-        Draw2DProcessor.INSTANCE.drawPanelBlur(mat, x, y, w, h, radius, alpha);
+        if (!HudCaptureSurface.isActive()) Draw2DProcessor.INSTANCE.drawPanelBlur(mat, x, y, w, h, radius, alpha);
         Draw2DProcessor.INSTANCE.drawRect(mat, x, y, w, h, radius, bgColor);
         Draw2DProcessor.INSTANCE.drawOutline(mat, x, y, w, h, radius, 0.8f, borderColor);
 
@@ -757,12 +764,12 @@ public class TargetHUD extends Module {
         float infoR = 7.5f;
 
         Draw2DProcessor.INSTANCE.drawGlow(mat, x, y, headBoxSize, headBoxSize, headBoxR, shadowColor, 5.5f);
-        Draw2DProcessor.INSTANCE.drawPanelBlur(mat, x, y, headBoxSize, headBoxSize, headBoxR, alpha);
+        if (!HudCaptureSurface.isActive()) Draw2DProcessor.INSTANCE.drawPanelBlur(mat, x, y, headBoxSize, headBoxSize, headBoxR, alpha);
         Draw2DProcessor.INSTANCE.drawRect(mat, x, y, headBoxSize, headBoxSize, headBoxR, bgColor);
         Draw2DProcessor.INSTANCE.drawOutline(mat, x, y, headBoxSize, headBoxSize, headBoxR, 0.8f, borderColor);
 
         Draw2DProcessor.INSTANCE.drawGlow(mat, infoX, y, infoW, h, infoR, shadowColor, 5.5f);
-        Draw2DProcessor.INSTANCE.drawPanelBlur(mat, infoX, y, infoW, h, infoR, alpha);
+        if (!HudCaptureSurface.isActive()) Draw2DProcessor.INSTANCE.drawPanelBlur(mat, infoX, y, infoW, h, infoR, alpha);
         Draw2DProcessor.INSTANCE.drawRect(mat, infoX, y, infoW, h, infoR, bgColor);
         Draw2DProcessor.INSTANCE.drawOutline(mat, infoX, y, infoW, h, infoR, 0.8f, borderColor);
 

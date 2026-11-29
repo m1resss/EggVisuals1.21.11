@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import egg.client.render.msdf.ScissorUtil;
+import egg.client.render.hud.HudCaptureSurface;
 import net.minecraft.client.MinecraftClient;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -80,7 +81,7 @@ public final class DrawBatcher {
 
         try (RenderPass pass = encoder.createRenderPass(
                 () -> "delta:2d_batch",
-                client.getFramebuffer().getColorAttachmentView(),
+                HudCaptureSurface.framebuffer(client.getFramebuffer()).getColorAttachmentView(),
                 OptionalInt.empty())) {
 
             if (ScissorUtil.hasActiveScissor()) {
@@ -121,7 +122,7 @@ public final class DrawBatcher {
 
         try (RenderPass pass = encoder.createRenderPass(
                 () -> "delta:2d_immediate",
-                client.getFramebuffer().getColorAttachmentView(),
+                HudCaptureSurface.framebuffer(client.getFramebuffer()).getColorAttachmentView(),
                 OptionalInt.empty())) {
 
             if (ScissorUtil.hasActiveScissor()) {
