@@ -7,7 +7,9 @@ import egg.client.module.setting.BooleanSetting;
 import egg.client.module.setting.ColorSetting;
 import egg.client.module.setting.ModeSetting;
 import egg.client.module.setting.SliderSetting;
+import egg.client.render.world.DeathSilhouetteRenderer;
 import egg.client.render.world.TotemSoulRenderer;
+import egg.client.render.world.TotemVoxelRenderer;
 import egg.client.ui.theme.Theme;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
@@ -31,8 +33,26 @@ import java.util.Random;
 public class TotemPop extends Module {
 
     private static final String SOUL = "Душа";
-    private final ModeSetting mode = new ModeSetting("Режим", "Shockwave", "Выбор эффекта при срабатывании тотема", "Shockwave", "Конфетти", SOUL);
+    private static final String SILHOUETTE = "Силуэт";
+    private static final String TOTEM_3D = "Тотем 3D";
+    private final ModeSetting mode = new ModeSetting("Режим", "Shockwave", "Выбор эффекта при срабатывании тотема", "Shockwave", "Конфетти", SOUL, SILHOUETTE, TOTEM_3D);
     private final TotemSoulRenderer soulRenderer = new TotemSoulRenderer();
+    private final DeathSilhouetteRenderer silhouetteRenderer = new DeathSilhouetteRenderer();
+    private final TotemVoxelRenderer voxelRenderer = new TotemVoxelRenderer();
+
+    private final SliderSetting totem3dScale = new SliderSetting("Размер тотема", 1.15, 0.60, 2.00, 0.05, "Масштаб парящего 3D-тотема");
+    private final SliderSetting totem3dOpacity = new SliderSetting("Прозрачность (%)", 78, 35, 100, 5, "Прозрачность 3D-тотема и воксельных кубиков");
+    private final SliderSetting totem3dSpin = new SliderSetting("Скорость вращения", 1.2, 0.5, 2.5, 0.1, "Скорость прокрутки тотема перед распадом");
+    private final SliderSetting totem3dLifetime = new SliderSetting("Время жизни 3D (сек)", 4.0, 1.5, 10.0, 0.5, "Сколько секунд живут кубики после распада");
+    private final ModeSetting totem3dColorMode = new ModeSetting("Цвет тотема", "Дефолт", "Раскраска вокселей тотема", "Дефолт", "Тема", "Кастом");
+    private final ColorSetting totem3dCustomColor = new ColorSetting("Оттенок тотема", 0xFFFFD700, "Кастомный оттенок 3D-тотема");
+    private final BooleanSetting totem3dGlow = new BooleanSetting("Свечение вокселей", true, "Светящиеся глаза и искры при распаде тотема");
+    private final BooleanSetting silhouetteOverlay = new BooleanSetting("Силуэт врага", false, "Добавляет растворяющийся силуэт врага в других режимах");
+    private final ModeSetting silhouetteEffect = new ModeSetting("Эффект силуэта", "Глитч + Свечение", "Как растворяется призрачный силуэт", "Глитч", "Свечение", "Глитч + Свечение");
+    private final ModeSetting silhouetteColorMode = new ModeSetting("Цвет силуэта", "Тема", "Цвет призрака после срабатывания тотема", "Тема", "Тотем", "Кастом");
+    private final ColorSetting silhouetteColor = new ColorSetting("Оттенок силуэта", 0xFF7CE8FF, "Кастомный цвет призрачного силуэта");
+    private final SliderSetting silhouetteDuration = new SliderSetting("Жизнь силуэта", 1.8, 0.8, 4.0, 0.1, "Длительность растворения призрака (сек)");
+    private final ModeSetting silhouetteMotion = new ModeSetting("Поведение позы", "На месте", "Движение застывшей позы силуэта", "На месте", "Взлёт", "Отдача");
 
     private final BooleanSetting groundWave = new BooleanSetting("Круглая волна", true, "Отображение расходящихся колец волны на земле");
     private final SliderSetting shockwaveRings = new SliderSetting("Кольца волны", 2.0, 1.0, 3.0, 1.0, "Количество расходящихся колец волны");
@@ -118,12 +138,31 @@ public class TotemPop extends Module {
         this.lifetime.setVisible(() -> "Конфетти".equals(this.mode.get()));
         this.glow.setVisible(() -> "Конфетти".equals(this.mode.get()));
 
+        this.silhouetteOverlay.setVisible(() -> !SILHOUETTE.equals(this.mode.get()));
+        java.util.function.BooleanSupplier showSilhouette = () -> SILHOUETTE.equals(this.mode.get()) || this.silhouetteOverlay.isEnabled();
+        this.silhouetteEffect.setVisible(showSilhouette);
+        this.silhouetteColorMode.setVisible(showSilhouette);
+        this.silhouetteColor.setVisible(() -> showSilhouette.getAsBoolean() && "Кастом".equals(this.silhouetteColorMode.get()));
+        this.silhouetteDuration.setVisible(showSilhouette);
+        this.silhouetteMotion.setVisible(showSilhouette);
+
+        java.util.function.BooleanSupplier showTotem3d = () -> TOTEM_3D.equals(this.mode.get());
+        this.totem3dScale.setVisible(showTotem3d);
+        this.totem3dOpacity.setVisible(showTotem3d);
+        this.totem3dSpin.setVisible(showTotem3d);
+        this.totem3dLifetime.setVisible(showTotem3d);
+        this.totem3dColorMode.setVisible(showTotem3d);
+        this.totem3dCustomColor.setVisible(() -> showTotem3d.getAsBoolean() && "Кастом".equals(this.totem3dColorMode.get()));
+        this.totem3dGlow.setVisible(showTotem3d);
+
         addSettings(
                 this.mode,
                 this.groundWave, this.shockwaveRings,
                 this.blockImpulse, this.blockLift,
                 this.shockwaveColorMode, this.shockwaveCustomColor, this.shockwaveRadius, this.shockwaveSpeed, this.shockwaveGlow,
                 this.count, this.speed, this.gravity, this.flutter, this.lifetime, this.glow,
+                this.totem3dScale, this.totem3dOpacity, this.totem3dSpin, this.totem3dLifetime, this.totem3dColorMode, this.totem3dCustomColor, this.totem3dGlow,
+                this.silhouetteOverlay, this.silhouetteEffect, this.silhouetteColorMode, this.silhouetteColor, this.silhouetteDuration, this.silhouetteMotion,
                 this.cancelVanilla
         );
     }
@@ -142,11 +181,35 @@ public class TotemPop extends Module {
             shockwaves.clear();
         }
         soulRenderer.clear();
+        silhouetteRenderer.clear();
+        voxelRenderer.clear();
         this.lastFrameNanos = 0L;
     }
 
     public void onTotemPop(Entity entity) {
         if (!isEnabled() || entity == null) return;
+        if (SILHOUETTE.equals(mode.get())) {
+            if (entity instanceof PlayerEntity player) silhouetteRenderer.capture(player);
+            return;
+        }
+        if (silhouetteOverlay.isEnabled() && entity instanceof PlayerEntity player) {
+            silhouetteRenderer.capture(player);
+        }
+        if (TOTEM_3D.equals(mode.get())) {
+            boolean useTint = !"Дефолт".equals(totem3dColorMode.get());
+            int tint = "Тема".equals(totem3dColorMode.get()) ? Theme.getAccent() : totem3dCustomColor.get();
+            voxelRenderer.spawn(
+                    entity,
+                    totem3dScale.getValueFloat(),
+                    totem3dOpacity.getValueFloat() / 100.0f,
+                    totem3dSpin.getValueFloat(),
+                    totem3dLifetime.getValueFloat(),
+                    tint,
+                    useTint,
+                    totem3dGlow.isEnabled()
+            );
+            return;
+        }
         if (SOUL.equals(mode.get())) {
             if (entity instanceof PlayerEntity player) soulRenderer.capture(player);
             return;
@@ -156,7 +219,21 @@ public class TotemPop extends Module {
     }
 
     public void renderSouls(Camera camera, GpuBufferSlice fog) {
-        if (isEnabled()) soulRenderer.render(camera, fog);
+        if (!isEnabled()) return;
+        soulRenderer.render(camera, fog);
+        int silColor = switch (silhouetteColorMode.get()) {
+            case "Тотем" -> 0x4BFFB5;
+            case "Кастом" -> silhouetteColor.get();
+            default -> Theme.getAccent();
+        };
+        boolean glitch = !"Свечение".equals(silhouetteEffect.get());
+        boolean glow = !"Глитч".equals(silhouetteEffect.get());
+        int motion = switch (silhouetteMotion.get()) {
+            case "Взлёт" -> 1;
+            case "Отдача" -> 2;
+            default -> 0;
+        };
+        silhouetteRenderer.render(camera, fog, silhouetteDuration.getValueFloat(), silColor, glitch, glow, motion);
     }
 
     public void spawnBurst(Vec3d origin) {
@@ -316,6 +393,7 @@ public class TotemPop extends Module {
 
         renderShockwaves(consumers, camPos, dt);
         renderConfetti(consumers, camPos, dt, mc);
+        voxelRenderer.render(consumers, camPos, dt, mc);
     }
 
     private void renderShockwaves(VertexConsumerProvider consumers, Vec3d camPos, float dt) {

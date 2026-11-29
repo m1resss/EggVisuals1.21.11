@@ -94,6 +94,24 @@ public class EggTitleScreen extends Screen {
     private static final int TAG_CHANGE_COLOR = 0xFFFFD866;
 
     private static final List<ChangeDay> CHANGELOG_DAYS = List.of(
+            new ChangeDay("ChangeLog 27-29.11.2026", List.of(
+                    new ChangeItem("[+]", "KillEffect: добавлены режимы «Шахед», «Лего», «Кристалл» и «Тотем 3D»"),
+                    new ChangeItem("[+]", "TotemPop: добавлены режимы «Тотем 3D» и «Силуэт»"),
+                    new ChangeItem("[+]", "MainMenu: новые темы фона («Gradient ASCII», «Side Rays», «Light Rays»), встроенный плеер и текст песен"),
+                    new ChangeItem("[+]", "Configs: новая вкладка с управлением конфигами"),
+                    new ChangeItem("[+]", "Server Assistant: показ клавиш спец-предметов в хотбаре"),
+                    new ChangeItem("[+]", "FakePlayer: манекен игрока для одиночной игры"),
+                    new ChangeItem("[+]", "LeftHand: переключение на левую руку по бинду"),
+                    new ChangeItem("[+]", "Important Items: подсветка важных предметов в инвентаре"),
+                    new ChangeItem("[+]", "SwingAnimation: добавлены «1.7», «Сабля», «Флик», «Катана», «Молот», «Выпад» и «Волна»"),
+                    new ChangeItem("[+]", "ItemESP & ItemPhysic: стили «Отпечаток» и «Экспонат», физика лежащих предметов"),
+                    new ChangeItem("[+]", "BlockOverlay: новые режимы «Неон», «Только грани», «Заливка» и «Уголки»"),
+                    new ChangeItem("[+]", "Fun: режимы «Lively Bends» и «Mo' Bends», шаг при повороте на месте, прыжок и присед"),
+                    new ChangeItem("[+]", "Cosmetics: новый питомец «Снежный барс»"),
+                    new ChangeItem("[//]", "WorldTweaks: иней на предметах в руках, небо «Сияние», настройка сияния и падающих звёзд, цвет дождя и снега"),
+                    new ChangeItem("[//]", "Cooldowns: таймер перезарядки на иконках в хотбаре"),
+                    new ChangeItem("[//]", "NameTags, TargetHUD & ClickGUI: улучшена отрисовка, доработаны окна и исправлен плеер")
+            )),
             new ChangeDay("ChangeLog 26.11.2026", List.of(
                     new ChangeItem("[+]", "Rollback: запись до 1.5 минут геймплея и сохранение отката в MP4 по бинду (как мгновенный повтор в NVIDIA)"),
                     new ChangeItem("[+]", "MainMenu & Accounts: новое главное меню, экран загрузки без логотипа Mojang, панель ченджлога и быстрая смена пиратских аккаунтов"),

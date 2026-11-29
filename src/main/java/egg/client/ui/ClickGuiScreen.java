@@ -1159,6 +1159,7 @@ public class ClickGuiScreen extends Screen {
         MODULE_KEYWORDS.put("ItemPhysic", new String[]{"физика", "дроп", "вещи", "предметы", "реалистичный дроп", "item physic"});
         MODULE_KEYWORDS.put("TargetESP", new String[]{"таргет", "есп", "снежинки", "созвездие", "нейросеть", "нити", "паутинка", "симбиот", "вх", "бокс", "души", "кубы", "таргет есп", "target esp", "esp"});
         MODULE_KEYWORDS.put("ViewModel", new String[]{"вьюмодель", "руки", "положение", "оружие", "вид рук", "рука", "view model"});
+        MODULE_KEYWORDS.put("LeftHand", new String[]{"левая рука", "ведущая рука", "рука", "смена руки", "left hand", "main hand", "arm"});
         MODULE_KEYWORDS.put("AspectRatio", new String[]{"аспект", "соотношение", "растяг", "экран", "4:3", "разрешение", "aspect ratio"});
         MODULE_KEYWORDS.put("BreakBlock", new String[]{"брейк", "ломание", "прогресс", "анимация ломания", "майнинг", "брейкер", "радиальный", "radialmining", "block breaker", "break block"});
         MODULE_KEYWORDS.put("Block Overlay", new String[]{"блок", "блок оверлей", "оверлей", "подсветка блока", "выделение", "шейдер", "неон", "уголки", "куб", "block overlay", "overlay"});
@@ -2873,7 +2874,7 @@ MODULE_KEYWORDS.put("CustomHitbox", new String[]{"хитбокс", "хитбок
                 listeningBindSetting = null;
                 GuiSoundManager.playClick();
                 return true;
-            } else if (button >= 3) {
+            } else if (button >= 2) {
                 listeningBindSetting.setKey(1000 + button);
                 egg.client.config.ConfigManager.save();
                 listeningBindSetting = null;

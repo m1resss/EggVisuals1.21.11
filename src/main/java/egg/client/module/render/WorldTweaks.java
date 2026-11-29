@@ -9,6 +9,7 @@ import egg.client.module.setting.SliderSetting;
 import egg.client.render.world.HandFrostRenderer;
 import egg.client.render.world.WeatherProfile;
 import egg.client.render.world.WorldWeatherParticles;
+import egg.client.ui.theme.Theme;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.VertexConsumerProvider;
@@ -27,11 +28,15 @@ public final class WorldTweaks extends Module {
     private final ModeSetting section = new ModeSetting("Раздел", WEATHER, "", WEATHER, WORLD);
     private final BooleanSetting weatherEnabled = new BooleanSetting("Кастомная погода", true, "");
     private final ModeSetting weather = new ModeSetting("Режим погоды", "Дождь", "", "Дождь", "Туман", "Снег");
-    private final ModeSetting sky = new ModeSetting("Небо", WEATHER, "", WEATHER, "Ясное", "Штормовое", "Звёздное");
+    private final ModeSetting sky = new ModeSetting("Небо", WEATHER, "", WEATHER, "Ясное", "Штормовое", "Звёздное", "Сияние");
     private final SliderSetting weatherTime = new SliderSetting("Время погоды (ч)", 12, 0, 24, 0.25, "");
+    private final SliderSetting aurora = new SliderSetting("Северное сияние (%)", 100, 0, 200, 5, "Интенсивность северного сияния на небе");
+    private final SliderSetting meteors = new SliderSetting("Падающие звёзды (%)", 100, 0, 250, 10, "Частота и яркость метеоров на ночном небе");
     private final ModeSetting water = new ModeSetting("Вода на земле", "Лужи", "", "Лужи", "Плёнка");
     private final SliderSetting drops = new SliderSetting("Плотность осадков (%)", 100, 10, 200, 5, "");
     private final SliderSetting wind = new SliderSetting("Ветер (%)", 100, 0, 250, 10, "");
+    private final ModeSetting precipColorMode = new ModeSetting("Цвет осадков", "Дефолт", "Оттенок дождя и снежинок", "Дефолт", "Кастом", "Тема", "Радуга");
+    private final ColorSetting precipColor = new ColorSetting("Оттенок осадков", 0xFF7CE8FF, "Пользовательский цвет снега и дождя");
     private final BooleanSetting storm = new BooleanSetting("Гроза", true, "");
     private final SliderSetting snowDepth = new SliderSetting("Глубина снега (%)", 100, 20, 250, 5, "");
     private final BooleanSetting itemFrost = new BooleanSetting("Иней на предметах", true, "Постепенный иней на предметах в руках в зимнюю погоду");
@@ -72,9 +77,13 @@ public final class WorldTweaks extends Module {
         instance = this;
         addSettings(section, weatherEnabled.setVisible(() -> section.is(WEATHER)), weather.setVisible(this::weatherPage),
                 sky.setVisible(this::weatherPage), weatherTime.setVisible(this::weatherPage),
+                aurora.setVisible(() -> weatherPage() && !sky.is("Штормовое")),
+                meteors.setVisible(() -> weatherPage() && !sky.is("Штормовое")),
                 water.setVisible(() -> weatherPage() && weather.is("Дождь")),
                 drops.setVisible(() -> weatherPage() && !weather.is("Туман")),
                 wind.setVisible(() -> weatherPage() && !weather.is("Туман")),
+                precipColorMode.setVisible(() -> weatherPage() && !weather.is("Туман")),
+                precipColor.setVisible(() -> weatherPage() && !weather.is("Туман") && precipColorMode.is("Кастом")),
                 storm.setVisible(() -> weatherPage() && weather.is("Дождь")),
                 snowDepth.setVisible(() -> weatherPage() && weather.is("Снег")),
                 itemFrost.setVisible(() -> weatherPage() && weather.is("Снег")),
@@ -112,6 +121,10 @@ public final class WorldTweaks extends Module {
     public boolean frozenFoliage() { return frozenFoliage; }
     public int skyStyle() { return sky.getIndex(); }
     public float skyHour() { return (float) weatherTime.get() % 24; }
+    public float auroraAmount() { return percent(aurora); }
+    public float meteorAmount() { return percent(meteors); }
+    public boolean isCustomPrecipColor() { return isEnabled() && weatherEnabled.get() && !precipColorMode.is("Дефолт"); }
+    public boolean isRainbowPrecip() { return isEnabled() && weatherEnabled.get() && precipColorMode.is("Радуга"); }
     public float clock() { return (System.currentTimeMillis() - started) / 1000f; }
     public float snowDepth() { return percent(snowDepth); }
     public float wetness() { return wetness; }
@@ -198,7 +211,23 @@ public final class WorldTweaks extends Module {
                 Math.min(1.4f, profile.reflection * percent(reflection)), profile.glint * percent(reflection), profile.puddles,
                 profile.mist * (profile == WeatherProfile.FOG ? percent(mist) : 1),
                 WeatherProfile.color(profile.mistColor), profile == WeatherProfile.FOG ? percent(haze) : 1,
-                profile.brightness, profile.saturation, WeatherProfile.color(profile.precipitationColor), profile.splash);
+                profile.brightness, profile.saturation, resolvePrecipitationColor(profile), profile.splash);
+    }
+
+    private Vector4f resolvePrecipitationColor(WeatherProfile profile) {
+        int defaultArgb = profile.precipitationColor;
+        int alpha = (defaultArgb >>> 24) & 0xFF;
+        if (precipColorMode.is("Кастом")) {
+            return WeatherProfile.color((Math.max(alpha, 0xCC) << 24) | (precipColor.get() & 0x00FFFFFF));
+        }
+        if (precipColorMode.is("Тема")) {
+            return WeatherProfile.color((Math.max(alpha, 0xCC) << 24) | (Theme.getAccent() & 0x00FFFFFF));
+        }
+        if (precipColorMode.is("Радуга")) {
+            int rgb = java.awt.Color.HSBtoRGB((clock() * 0.14f) % 1.0f, 0.72f, 1.0f) & 0x00FFFFFF;
+            return WeatherProfile.color((Math.max(alpha, 0xCC) << 24) | rgb);
+        }
+        return WeatherProfile.color(defaultArgb);
     }
 
     public Frame frame() { return frame(System.currentTimeMillis()); }

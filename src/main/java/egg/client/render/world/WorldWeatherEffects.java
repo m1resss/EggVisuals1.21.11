@@ -73,7 +73,8 @@ public final class WorldWeatherEffects {
             lastStyle = style;
             skyStart = now;
         }
-        WeatherSky.State desired = WeatherSky.sample(profile, style, tweaks.skyHour(), tweaks.frame().haze());
+        WeatherSky.State desired = WeatherSky.sample(profile, style, tweaks.skyHour(), tweaks.frame().haze(),
+                tweaks.auroraAmount(), tweaks.meteorAmount());
         float t = WeatherProfile.smooth((now - skyStart) / 900f);
         currentSky = previousSky != null && t < 1 ? previousSky.mix(desired, t) : desired;
         return currentSky;

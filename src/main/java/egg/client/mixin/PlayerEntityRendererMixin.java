@@ -9,6 +9,7 @@ import egg.client.module.cosmetic.CosmeticsModule;
 import egg.client.module.misc.Globals;
 import egg.client.module.misc.Fun;
 import egg.client.render.BedrockRunState;
+import egg.client.render.WalkAnimationHelper;
 import egg.client.render.world.HandFrostRenderer;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.model.ModelPart;
@@ -101,6 +102,7 @@ public abstract class PlayerEntityRendererMixin extends LivingEntityRenderer<Abs
         ((BedrockRunState) state).egg$setBedrockRunning(fun != null && fun.isBedrockRun()
                 && !state.isInSneakingPose && !state.isSwimming && !state.isGliding && !state.hasVehicle
                 && egg$isRunning(entity, state));
+        WalkAnimationHelper.updateRenderState(entity, state, tickDelta, egg$isRunning(entity, state));
 
         Globals globals = ModuleManager.getInstance().getModule(Globals.class);
         if (globals != null && globals.isEnabled() && globals.isInNametag() && ((entity instanceof Entity ent && Globals.isEggUser(ent)) || Globals.isEggUser(state))) {

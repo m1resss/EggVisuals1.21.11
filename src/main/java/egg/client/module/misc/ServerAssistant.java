@@ -15,6 +15,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
 import net.minecraft.client.gui.screen.ingame.HandledScreen;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -26,7 +27,9 @@ import net.minecraft.text.MutableText;
 import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
+import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -39,6 +42,7 @@ public class ServerAssistant extends Module {
 
     private final ModeSetting server = new ModeSetting("Сервер", "Funtime", "Выбор целевого сервера", "Funtime", "HolyWorld");
     private final BooleanSetting hold = new BooleanSetting("Зажатие", false, "Возврат в предыдущий слот при отжатии бинда");
+    private final BooleanSetting hotbarBinds = new BooleanSetting("Бинды в хотбаре", true, "Показывает клавиши спец-предметов в слотах хотбара");
 
     private final BooleanSetting auctionAssist = new BooleanSetting("Аукционный ассистент", true, "Подсветка самого дешевого товара в аукционе");
     private final BooleanSetting slotPrices = new BooleanSetting("Цены на слотах", true, "Отображение цены прямо над слотами в аукционе");
@@ -51,9 +55,20 @@ public class ServerAssistant extends Module {
     private int prevSlot = -1;
     private BindSetting activeHoldBind = null;
 
+    private record ItemBindEntry(Item item, BindSetting bind) {
+    }
+
+    private final List<ItemBindEntry> funtimeBinds = new ArrayList<>();
+    private final List<ItemBindEntry> holyWorldBinds = new ArrayList<>();
+
     private BindSetting createBind(String name, Item item, String desc) {
         BindSetting[] ref = new BindSetting[1];
         ref[0] = new BindSetting(name, 0, () -> triggerItem(name, item, ref[0]), () -> releaseItem(ref[0]), desc);
+        if ("HolyWorld".equals(desc)) {
+            holyWorldBinds.add(new ItemBindEntry(item, ref[0]));
+        } else {
+            funtimeBinds.add(new ItemBindEntry(item, ref[0]));
+        }
         return ref[0];
     }
 
@@ -99,6 +114,7 @@ public class ServerAssistant extends Module {
         addSettings(
                 server,
                 hold,
+                hotbarBinds,
                 auctionAssist,
                 slotPrices,
                 unitPriceTooltip,
@@ -173,6 +189,64 @@ public class ServerAssistant extends Module {
         if (mc.player.networkHandler != null) {
             mc.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(hotbarSlot));
         }
+    }
+
+    public void drawHotbarBind(DrawContext context, int x, int y, PlayerEntity player, ItemStack stack) {
+        if (!isEnabled() || !hotbarBinds.get() || stack == null || stack.isEmpty()) return;
+        if (player != null && stack == player.getOffHandStack()) return;
+
+        List<ItemBindEntry> entries = isFuntime() ? funtimeBinds : holyWorldBinds;
+        BindSetting matched = null;
+        for (ItemBindEntry entry : entries) {
+            if (entry.bind().getKey() > 0 && stack.isOf(entry.item())) {
+                matched = entry.bind();
+                break;
+            }
+        }
+        if (matched == null) return;
+
+        String label = formatHotbarKey(matched);
+        if (label.isEmpty()) return;
+
+        var font = MinecraftClient.getInstance().textRenderer;
+        int textWidth = font.getWidth(label);
+        float scale = Math.min(0.85f, 15.0f / Math.max(1.0f, textWidth));
+        var matrices = context.getMatrices();
+        context.createNewRootLayer();
+        matrices.pushMatrix();
+        matrices.translate(x + 0.5f, y + 0.5f);
+        matrices.scale(scale, scale);
+        context.drawText(font, label, 0, 0, 0xFFFFFFFF, true);
+        matrices.popMatrix();
+    }
+
+    private static String formatHotbarKey(BindSetting bind) {
+        int key = bind.getKey();
+        if (key <= 0) return "";
+        if (key >= 1000) {
+            int btn = key - 1000;
+            return switch (btn) {
+                case 0 -> "LMB";
+                case 1 -> "RMB";
+                case 2 -> "Mid";
+                default -> "Bu" + (btn + 1);
+            };
+        }
+        return switch (key) {
+            case GLFW.GLFW_KEY_LEFT_ALT, GLFW.GLFW_KEY_RIGHT_ALT -> "Alt";
+            case GLFW.GLFW_KEY_CAPS_LOCK -> "Cap";
+            case GLFW.GLFW_KEY_LEFT_SHIFT, GLFW.GLFW_KEY_RIGHT_SHIFT -> "Shf";
+            case GLFW.GLFW_KEY_LEFT_CONTROL, GLFW.GLFW_KEY_RIGHT_CONTROL -> "Ctr";
+            case GLFW.GLFW_KEY_SPACE -> "Spc";
+            case GLFW.GLFW_KEY_TAB -> "Tab";
+            case GLFW.GLFW_KEY_ENTER -> "Ent";
+            case GLFW.GLFW_KEY_BACKSPACE -> "Bck";
+            case GLFW.GLFW_KEY_UP -> "Up";
+            case GLFW.GLFW_KEY_DOWN -> "Dn";
+            case GLFW.GLFW_KEY_LEFT -> "Lt";
+            case GLFW.GLFW_KEY_RIGHT -> "Rt";
+            default -> bind.getKeyName();
+        };
     }
 
     public void releaseItem(BindSetting bind) {

@@ -146,6 +146,32 @@ public final class Pipelines {
             .build()
     );
 
+    public static final RenderPipeline TOTEM_SILHOUETTE = register(
+        RenderPipeline.builder()
+            .withLocation(Identifier.of(EggClient.MOD_ID, "pipeline/totem_silhouette"))
+            .withVertexShader(Identifier.of(EggClient.MOD_ID, "core/glow/composite"))
+            .withFragmentShader(Identifier.of(EggClient.MOD_ID, "core/fullscreen/totem_silhouette"))
+            .withSampler("Sampler0")
+            .withUniform("EggFlame", UniformType.UNIFORM_BUFFER)
+            .withBlend(BlendFunction.TRANSLUCENT)
+            .withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST)
+            .withDepthWrite(false)
+            .withCull(false)
+            .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, DrawMode.QUADS)
+            .build()
+    );
+
+    public static final RenderPipeline TOTEM_VOXEL = register(
+        RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
+            .withLocation(Identifier.of(EggClient.MOD_ID, "pipeline/totem_voxel"))
+            .withBlend(BlendFunction.TRANSLUCENT)
+            .withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
+            .withDepthWrite(true)
+            .withCull(true)
+            .withVertexFormat(VertexFormats.POSITION_COLOR, DrawMode.QUADS)
+            .build()
+    );
+
     public static final RenderPipeline AURA_TEXTURE = register(
         RenderPipeline.builder()
             .withLocation(Identifier.of(EggClient.MOD_ID, "pipeline/aura_texture"))

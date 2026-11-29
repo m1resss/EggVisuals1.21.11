@@ -115,18 +115,21 @@ public final class WorldWeatherParticles {
             snow.draw(surface, eye, groundSnow, tweaks.snowDepth(), frame.reflection() / 0.14f, WorldWeatherEffects.sky(tweaks));
         }
         int tint = tint(frame.precipitationTint());
+        boolean customPrecip = tweaks.isCustomPrecipColor();
+        boolean rainbowPrecip = tweaks.isRainbowPrecip();
 
-        drawParticles(client, buffers, eye, rain, RAIN, frame.rain(), 560, 28, 17, windX, windZ, tint, dt, true, frame.splash());
-        drawParticles(client, buffers, eye, flakes, FLAKE, frame.snow(), 540, 28, 1.4f, windX, windZ, tint, dt, false, 0);
+        drawParticles(client, buffers, eye, rain, RAIN, frame.rain(), 560, 28, 17, windX, windZ, tint, customPrecip, rainbowPrecip, dt, true, frame.splash());
+        drawParticles(client, buffers, eye, flakes, FLAKE, frame.snow(), 540, 28, 1.4f, windX, windZ, tint, customPrecip, rainbowPrecip, dt, false, 0);
         if (groundSnow > 0.35f) addFootprints(client);
         else lastSteps.clear();
-        renderDecals(client, buffers, eye, ripples, RIPPLE, 0xD4E3F2, dt, 1, 0);
+        renderDecals(client, buffers, eye, ripples, RIPPLE, customPrecip ? tint : 0xD4E3F2, dt, 1, 0);
         renderDecals(client, buffers, eye, prints, PRINT, 0x8498AA, dt, groundSnow, tweaks.snowDepth());
     }
 
     private void drawParticles(MinecraftClient client, VertexConsumerProvider buffers, Vec3d eye,
                                List<Particle> particles, Identifier texture, float amount, int density,
                                int radius, float fallSpeed, float windX, float windZ, int tint,
+                               boolean customPrecip, boolean rainbowPrecip,
                                float dt, boolean rainDrop, float splash) {
         if (amount < 0.002f) {
             particles.clear();
@@ -178,9 +181,14 @@ public final class WorldWeatherParticles {
                 horizontal.set(right).mul(cosine).fma(sine, facingUp);
                 vertical.set(facingUp).mul(cosine).fma(-sine, right);
             }
-            int light = light(client, particle.x, particle.y, particle.z);
+            int light = customPrecip
+                    ? net.minecraft.client.render.LightmapTextureManager.MAX_LIGHT_COORDINATE
+                    : light(client, particle.x, particle.y, particle.z);
+            int pTint = rainbowPrecip
+                    ? (java.awt.Color.HSBtoRGB(((float) animationTime * 0.14f + particle.phase) % 1.0f, 0.72f, 1.0f) & 0x00FFFFFF)
+                    : tint;
             SpriteUv sprite = rainDrop ? FULL_SPRITE : FLAKE_SPRITES[particle.sprite];
-            quad(vertices, x, y, z, horizontal, vertical, tint, opacity * (rainDrop ? 0.64f : 0.9f), light, false, sprite);
+            quad(vertices, x, y, z, horizontal, vertical, pTint, opacity * (rainDrop ? 0.64f : 0.9f), light, false, sprite);
         }
     }
 

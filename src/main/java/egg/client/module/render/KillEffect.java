@@ -10,8 +10,10 @@ import egg.client.render.world.AshKillRenderer;
 import egg.client.render.world.GroundFormRenderer;
 import egg.client.render.world.IceFreezeKillRenderer;
 import egg.client.render.world.KillModelPass;
+import egg.client.render.world.CrystalImpaleKillRenderer;
 import egg.client.render.world.LegoKillRenderer;
 import egg.client.render.world.ShahedKillRenderer;
+import egg.client.render.world.TotemVoxelRenderer;
 import net.minecraft.client.render.entity.model.BipedEntityModel;
 import egg.client.ui.theme.Theme;
 import egg.client.util.EntityUtil;
@@ -76,10 +78,12 @@ public class KillEffect extends Module {
     private static final String ASH = "Пепел";
     private static final String LEGO = "Лего";
     private static final String SHAHED = "Шахед";
+    private static final String CRYSTAL_IMPALE = "Кристалл";
+    private static final String TOTEM_3D = "Тотем 3D";
     private static final long ASCENSION_DURATION = 1_650_000_000L;
 
     private final ModeSetting mode = new ModeSetting("Эффект", "Бабочки", "Тип эффекта при смерти противника",
-            "Бабочки", "Стекло", ASCENSION, GROUND_FORM, ICE, ASH, LEGO, SHAHED) {
+            "Бабочки", "Стекло", ASCENSION, GROUND_FORM, ICE, ASH, LEGO, SHAHED, CRYSTAL_IMPALE, TOTEM_3D) {
         @Override
         public void set(String value) {
             super.set("Лед1".equals(value) || "Лед2".equals(value) ? ICE : ASH.equalsIgnoreCase(value) ? ASH : value);
@@ -91,6 +95,7 @@ public class KillEffect extends Module {
     private final BooleanSetting syncColor = new BooleanSetting("Синхр. цвета", false, "Использовать цвет темы клиента для эффекта");
     private final ColorSetting color = new ColorSetting("Цвет", 0xFFFFD700, "Пользовательский цвет эффекта (по умолч. золото)");
     private final ColorSetting shahedFireColor = new ColorSetting("Цвет огня", 0xFFFF6A14, "Цвет огня и искр эффекта");
+    private final ColorSetting crystalColor = new ColorSetting("Цвет кристалла", 0xFF5CE1FF, "Цвет пронзающего кристалла и осколков");
 
     private final SliderSetting butterflyAmount = new SliderSetting("Бабочки", 48, 15, 120, 1, "Количество вылетающих бабочек");
     private final SliderSetting butterflySize = new SliderSetting("Размер бабочек", 0.22, 0.08, 0.55, 0.01, "Размер крыльев бабочек");
@@ -106,6 +111,14 @@ public class KillEffect extends Module {
     private final BooleanSetting bounce = new BooleanSetting("Отскок стекла", true, "Отскок осколков стекла от блоков и пола");
     private final BooleanSetting sparkle = new BooleanSetting("Блики стекла", true, "Яркие вспышки и отблески на гранях стекла");
 
+    private final SliderSetting totem3dScale = new SliderSetting("Размер тотема", 1.25, 0.60, 2.20, 0.05, "Масштаб 3D-тотема после убийства");
+    private final SliderSetting totem3dLifetime = new SliderSetting("Жизнь тотема (сек)", 5.5, 2.0, 12.0, 0.5, "Время жизни 3D-тотема и пиксельных кубиков");
+    private final SliderSetting totem3dSpin = new SliderSetting("Вращение тотема", 1.1, 0.5, 2.5, 0.1, "Скорость прокрутки тотема перед распадом");
+    private final BooleanSetting totem3dCustomColor = new BooleanSetting("Окрасить тотем", false, "Использовать цвет темы/кастом вместо дефолтного золотого");
+    private final BooleanSetting totem3dGlow = new BooleanSetting("Свечение тотема", true, "Неоновое свечение глаз и вокселей тотема");
+
+    private final TotemVoxelRenderer totem3d = new TotemVoxelRenderer();
+
     private final List<Ascension> ascensions = new ArrayList<>();
     private final Map<Entity, Long> hiddenOriginals = new IdentityHashMap<>();
     private final GroundFormRenderer groundForm = new GroundFormRenderer();
@@ -114,6 +127,7 @@ public class KillEffect extends Module {
     private final AshKillRenderer ash = new AshKillRenderer(killModel);
     private final LegoKillRenderer lego = new LegoKillRenderer(killModel);
     private final ShahedKillRenderer shahed = new ShahedKillRenderer();
+    private final CrystalImpaleKillRenderer crystalImpale = new CrystalImpaleKillRenderer();
     private final List<ButterflySwarmInstance> butterflySwarms = new ArrayList<>();
     private final List<DeathGlassShard> particles = new ArrayList<>();
     private final Map<Integer, Long> recentAttacks = new ConcurrentHashMap<>();
@@ -142,13 +156,21 @@ public class KillEffect extends Module {
         bounce.setVisible(() -> "Стекло".equals(mode.get()));
         sparkle.setVisible(() -> "Стекло".equals(mode.get()));
 
-        syncColor.setVisible(() -> !mode.is(GROUND_FORM) && !mode.is(SHAHED) && !isMaterialEffect());
-        color.setVisible(() -> !mode.is(GROUND_FORM) && !mode.is(SHAHED) && !isMaterialEffect() && !syncColor.isEnabled());
+        syncColor.setVisible(() -> !mode.is(GROUND_FORM) && !mode.is(SHAHED) && !isMaterialEffect() && (!mode.is(TOTEM_3D) || totem3dCustomColor.isEnabled()));
+        color.setVisible(() -> !mode.is(GROUND_FORM) && !mode.is(SHAHED) && !mode.is(CRYSTAL_IMPALE) && !isMaterialEffect() && (!mode.is(TOTEM_3D) || totem3dCustomColor.isEnabled()) && !syncColor.isEnabled());
         shahedFireColor.setVisible(() -> mode.is(SHAHED) || mode.is(ASH));
+        crystalColor.setVisible(() -> mode.is(CRYSTAL_IMPALE) && !syncColor.isEnabled());
 
-        addSettings(mode, onlyTarget, onlyPlayers, sound, syncColor, color, shahedFireColor,
+        totem3dScale.setVisible(() -> mode.is(TOTEM_3D));
+        totem3dLifetime.setVisible(() -> mode.is(TOTEM_3D));
+        totem3dSpin.setVisible(() -> mode.is(TOTEM_3D));
+        totem3dCustomColor.setVisible(() -> mode.is(TOTEM_3D));
+        totem3dGlow.setVisible(() -> mode.is(TOTEM_3D));
+
+        addSettings(mode, onlyTarget, onlyPlayers, sound, syncColor, color, shahedFireColor, crystalColor,
                 butterflyAmount, butterflySize, butterflySpeed, butterflyLifetime, butterflyTrails, butterflyRainbow,
-                amount, size, speed, lifetime, bounce, sparkle);
+                amount, size, speed, lifetime, bounce, sparkle,
+                totem3dScale, totem3dLifetime, totem3dSpin, totem3dCustomColor, totem3dGlow);
     }
 
     public static KillEffect getInstance() {
@@ -186,7 +208,7 @@ public class KillEffect extends Module {
         TrackedVictim v = victimsById.computeIfAbsent(target.getId(), id -> new TrackedVictim(target));
         v.lastAttackTime = now;
         v.update(target);
-        if (ASCENSION.equals(mode.get()) || SHAHED.equals(mode.get()) || isMaterialEffect()) v.ascensionModel = captureAscensionModel(target);
+        if (ASCENSION.equals(mode.get()) || SHAHED.equals(mode.get()) || CRYSTAL_IMPALE.equals(mode.get()) || isMaterialEffect()) v.ascensionModel = captureAscensionModel(target);
         if (mode.is(GROUND_FORM)) v.groundShape = groundForm.capture(target);
         if (v.name != null && !v.name.isEmpty()) {
             victimsByName.put(v.name.toLowerCase(), v);
@@ -223,11 +245,16 @@ public class KillEffect extends Module {
             } else if (SHAHED.equals(curMode)) {
                 EntityRenderState model = captureAscensionModel(entity);
                 spawnShahed(entity, entity.getEntityPos(), model);
+            } else if (CRYSTAL_IMPALE.equals(curMode)) {
+                EntityRenderState model = captureAscensionModel(entity);
+                spawnCrystalImpale(entity, entity.getEntityPos(), entity.getHeight(), entity.getWidth(), model);
             } else if (GROUND_FORM.equals(curMode)) {
                 spawnGroundForm(entity, entity.getEntityPos(), groundForm.capture(entity));
             } else if (isMaterialEffect()) {
                 EntityRenderState model = captureAscensionModel(entity);
                 spawnMaterialEffect(entity, entity.getEntityPos(), entity.getHeight(), entity.getWidth(), model);
+            } else if (TOTEM_3D.equals(curMode)) {
+                spawnTotem3dAt(entity, entity.getX(), entity.getY(), entity.getZ(), entity.getHeight(), entity.getYaw());
             } else {
                 spawnGlassBurst(entity);
             }
@@ -273,11 +300,16 @@ public class KillEffect extends Module {
                 double distSq = deathPos.squaredDistanceTo(mc.player.getX(), mc.player.getY(), mc.player.getZ());
                 if (distSq <= 256.0) {
                     if (deadEntities.add(id)) {
-                        EntityRenderState model = (ASCENSION.equals(mode.get()) || SHAHED.equals(mode.get()) || isMaterialEffect()) && entity != null
-                                ? captureAscensionModel(entity) : v != null ? v.ascensionModel : null;
-                        GroundFormRenderer.Shape shape = mode.is(GROUND_FORM) && entity != null
-                                ? groundForm.capture(entity) : v != null ? v.groundShape : null;
-                        triggerEffectAt(deathPos.x, deathPos.y, deathPos.z, height, width, model, shape);
+                        if (mode.is(TOTEM_3D)) {
+                            spawnTotem3dAt(entity, deathPos.x, deathPos.y, deathPos.z, height,
+                                    entity != null ? entity.getYaw() : (mc.player != null ? mc.player.getYaw() : 0.0f));
+                        } else {
+                            EntityRenderState model = (ASCENSION.equals(mode.get()) || SHAHED.equals(mode.get()) || CRYSTAL_IMPALE.equals(mode.get()) || isMaterialEffect()) && entity != null
+                                    ? captureAscensionModel(entity) : v != null ? v.ascensionModel : null;
+                            GroundFormRenderer.Shape shape = mode.is(GROUND_FORM) && entity != null
+                                    ? groundForm.capture(entity) : v != null ? v.groundShape : null;
+                            triggerEffectAt(deathPos.x, deathPos.y, deathPos.z, height, width, model, shape);
+                        }
                         recentAttacks.remove(id);
                         victimsById.remove(id);
                     }
@@ -325,6 +357,9 @@ public class KillEffect extends Module {
                                 EntityRenderState model = v.ascensionModel;
                                 if (model == null && victim != null) model = captureAscensionModel(victim);
                                 spawnMaterialEffect(victim, v.lastPos, v.height, v.width, model);
+                            } else if (mode.is(TOTEM_3D)) {
+                                spawnTotem3dAt(victim, v.lastPos.x, v.lastPos.y, v.lastPos.z, v.height,
+                                        victim != null ? victim.getYaw() : (mc.player != null ? mc.player.getYaw() : 0.0f));
                             } else {
                                 triggerEffectAt(v.lastPos.x, v.lastPos.y, v.lastPos.z, v.height, v.width, v.ascensionModel, null);
                             }
@@ -347,17 +382,49 @@ public class KillEffect extends Module {
             spawnAscension(bx, by, bz, model);
         } else if (SHAHED.equals(curMode)) {
             spawnShahed(null, new Vec3d(bx, by, bz), model);
+        } else if (CRYSTAL_IMPALE.equals(curMode)) {
+            spawnCrystalImpale(null, new Vec3d(bx, by, bz), height, width, model);
         } else if (GROUND_FORM.equals(curMode)) {
             spawnGroundForm(null, new Vec3d(bx, by, bz), shape);
         } else if (isMaterialEffect()) {
             spawnMaterialEffect(null, new Vec3d(bx, by, bz), height, width, model);
+        } else if (TOTEM_3D.equals(curMode)) {
+            spawnTotem3dAt(null, bx, by, bz, height, mc.player != null ? mc.player.getYaw() : 0.0f);
         } else {
             spawnGlassBurstAt(bx, by, bz, height);
         }
     }
 
+    private void spawnTotem3dAt(Entity followEntity, double x, double y, double z, double height, float yaw) {
+        if (mc.world == null) return;
+        int tint = syncColor.isEnabled() ? Theme.getAccent() : color.get();
+        totem3d.spawnAt(
+                followEntity,
+                new Vec3d(x, y, z),
+                height,
+                yaw,
+                totem3dScale.getValueFloat(),
+                0.80f,
+                totem3dSpin.getValueFloat(),
+                totem3dLifetime.getValueFloat(),
+                tint,
+                totem3dCustomColor.isEnabled(),
+                totem3dGlow.isEnabled()
+        );
+        if (sound.isEnabled()) {
+            mc.world.playSoundClient(x, y + height, z, SoundEvents.ITEM_TOTEM_USE, SoundCategory.PLAYERS, 0.85f, 1.0f, false);
+        }
+    }
+
     private void spawnShahed(Entity entity, Vec3d position, EntityRenderState model) {
         if (shahed.spawn(mc, position, model, sound.isEnabled(), shahedFireColor.get()) && entity != null) {
+            hiddenOriginals.put(entity, System.nanoTime());
+        }
+    }
+
+    private void spawnCrystalImpale(Entity entity, Vec3d position, double height, double width, EntityRenderState model) {
+        int col = syncColor.isEnabled() ? Theme.getAccent() : crystalColor.get();
+        if (crystalImpale.spawn(mc, entity, position, height, width, model, sound.isEnabled(), col) && entity != null) {
             hiddenOriginals.put(entity, System.nanoTime());
         }
     }
@@ -384,7 +451,7 @@ public class KillEffect extends Module {
     }
 
     public boolean shouldHideOriginal(Entity entity) {
-        if (!isEnabled() || (!mode.is(ASCENSION) && !mode.is(GROUND_FORM) && !mode.is(SHAHED) && !isMaterialEffect())) return false;
+        if (!isEnabled() || (!mode.is(ASCENSION) && !mode.is(GROUND_FORM) && !mode.is(SHAHED) && !mode.is(CRYSTAL_IMPALE) && !isMaterialEffect())) return false;
         if (!(entity instanceof LivingEntity living) || !living.isDead()) return false;
         if (!hiddenOriginals.containsKey(entity)) {
             onEntityDeath(entity);
@@ -448,20 +515,32 @@ public class KillEffect extends Module {
         return instance != null && instance.shahed.isRendering(state);
     }
 
+    public static boolean isRenderingCrystalImpale(EntityRenderState state) {
+        return instance != null && instance.crystalImpale.isRendering(state);
+    }
+
     public static void applyShahedPose(BipedEntityRenderState state, BipedEntityModel<?> model) {
         if (instance != null) {
             instance.shahed.applyPose(state, model);
         }
     }
 
+    public static void applyCrystalPose(BipedEntityRenderState state, BipedEntityModel<?> model) {
+        if (instance != null) {
+            instance.crystalImpale.applyPose(state, model);
+        }
+    }
+
     public static boolean isRenderingUpright(EntityRenderState state) {
-        return instance != null && (instance.renderingAscension == state || instance.killModel.isRendering(state) || instance.shahed.isRendering(state));
+        return instance != null && (instance.renderingAscension == state || instance.killModel.isRendering(state)
+                || instance.shahed.isRendering(state) || instance.crystalImpale.isRendering(state));
     }
 
     public void queueModels(MatrixStack matrices, OrderedRenderCommandQueue queue, CameraRenderState camera) {
         if (!isEnabled()) return;
         groundForm.queue(mc, matrices, queue, camera);
         shahed.queueModels(mc, matrices, queue, camera);
+        crystalImpale.queueModels(mc, matrices, queue, camera);
         long now = System.nanoTime();
         ascensions.removeIf(effect -> effect.world() != mc.world || now - effect.started() >= ASCENSION_DURATION);
         if (ascensions.isEmpty()) return;
@@ -708,6 +787,8 @@ public class KillEffect extends Module {
             VertexConsumer lightBuffer = immediate.getBuffer(RenderLayers.lightning());
             renderGlassParticles(quadBuffer, lightBuffer, camPos, lightDir, dt, mc);
         }
+
+        totem3d.render(immediate, camPos, dt, mc);
     }
 
     public void renderWorld3D(MatrixStack matrices, Camera camera, float tickDelta, VertexConsumerProvider immediate, Vec3d camPos) {
@@ -716,6 +797,7 @@ public class KillEffect extends Module {
         ash.render(mc, matrices, camera, camPos, sound.isEnabled());
         lego.render(matrices, camera, tickDelta, camPos, sound.isEnabled());
         shahed.renderWorld3D(mc, matrices, camera, immediate, camPos);
+        crystalImpale.renderWorld3D(mc, matrices, camera, immediate, camPos, sound.isEnabled());
     }
 
     private void clearMaterialEffects() {
@@ -723,6 +805,7 @@ public class KillEffect extends Module {
         ash.clear();
         lego.clear();
         shahed.clear();
+        crystalImpale.clear();
         killModel.clear();
     }
 
@@ -953,6 +1036,7 @@ public class KillEffect extends Module {
         clearMaterialEffects();
         particles.clear();
         butterflySwarms.clear();
+        totem3d.clear();
         recentAttacks.clear();
         victimsById.clear();
         victimsByName.clear();

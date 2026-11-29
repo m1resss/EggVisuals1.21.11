@@ -28,5 +28,6 @@ public class BipedEntityModelMixin {
     private void egg$applyShahedWalkPose(BipedEntityRenderState state, CallbackInfo ci) {
         WalkAnimationHelper.applyBiped(state, (BipedEntityModel<?>) (Object) this);
         KillEffect.applyShahedPose(state, (BipedEntityModel<?>) (Object) this);
+        KillEffect.applyCrystalPose(state, (BipedEntityModel<?>) (Object) this);
     }
 }

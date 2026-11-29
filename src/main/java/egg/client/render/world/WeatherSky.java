@@ -62,6 +62,17 @@ final class WeatherSky {
                     rgb(0.018f, 0.025f, 0.046f), rgb(0.33f, 0.385f, 0.52f), rgb(0.062f, 0.082f, 0.14f), 0.34f, 0.37f, 1.2f, 0.014f, 0.2f, rgb(0.09f, 0.118f, 0.2f), 1.1f, 0.96f, 0.0f, 0.52f, 0.024f, 0.6f, 0.72f, 0.0f),
     };
 
+    private static final SkyKey[] AURORA = {
+            new SkyKey(0.0f, rgb(0.010f, 0.022f, 0.052f), rgb(0.036f, 0.088f, 0.142f),
+                    rgb(0.010f, 0.020f, 0.038f), rgb(0.22f, 0.36f, 0.44f), rgb(0.04f, 0.08f, 0.12f), 0.16f, 0.24f, 1.15f, 0.014f, 0.18f, rgb(0.04f, 0.12f, 0.18f), 1.05f, 0.92f, 1.22f, 0.68f, 0.022f, 0.55f, 0.78f, 0.0f),
+            new SkyKey(6.3f, rgb(0.018f, 0.038f, 0.082f), rgb(0.07f, 0.125f, 0.195f),
+                    rgb(0.018f, 0.028f, 0.052f), rgb(0.30f, 0.40f, 0.48f), rgb(0.06f, 0.10f, 0.15f), 0.18f, 0.24f, 1.15f, 0.015f, 0.22f, rgb(0.08f, 0.16f, 0.22f), 0.95f, 0.85f, 1.10f, 0.60f, 0.024f, 0.60f, 0.82f, 0.0f),
+            new SkyKey(12.0f, rgb(0.014f, 0.030f, 0.068f), rgb(0.055f, 0.115f, 0.180f),
+                    rgb(0.014f, 0.025f, 0.046f), rgb(0.26f, 0.38f, 0.46f), rgb(0.05f, 0.09f, 0.14f), 0.16f, 0.22f, 1.15f, 0.015f, 0.20f, rgb(0.06f, 0.14f, 0.20f), 0.95f, 0.85f, 1.16f, 0.64f, 0.024f, 0.62f, 0.84f, 0.0f),
+            new SkyKey(18.3f, rgb(0.016f, 0.034f, 0.075f), rgb(0.068f, 0.118f, 0.188f),
+                    rgb(0.016f, 0.026f, 0.048f), rgb(0.28f, 0.39f, 0.47f), rgb(0.055f, 0.095f, 0.145f), 0.18f, 0.24f, 1.15f, 0.015f, 0.22f, rgb(0.07f, 0.15f, 0.21f), 1.00f, 0.88f, 1.18f, 0.66f, 0.024f, 0.60f, 0.80f, 0.0f),
+    };
+
     private static final LightKey[] LIGHT = {
             new LightKey(0.0f, 0.15f, 1.0f, 0.8f, 0.86f, 1.14f, 0.6f, 0.68f, 0.92f, 0.38f, 0.92f, 0.5f, 0.82f, 0.68f, 1.12f),
             new LightKey(3.0f, 0.14f, 1.0f, 0.79f, 0.85f, 1.15f, 0.58f, 0.66f, 0.92f, 0.36f, 0.95f, 0.52f, 0.8f, 0.66f, 1.12f),
@@ -95,7 +106,7 @@ final class WeatherSky {
     private WeatherSky() {
     }
 
-    static State sample(WeatherProfile profile, int style, float hour, float hazeStrength) {
+    static State sample(WeatherProfile profile, int style, float hour, float hazeStrength, float auroraScale, float meteorScale) {
         LightKey light = lightAt(hour);
         float sunAngle = (hour - 6) / 24 * MathHelper.TAU;
         float sine = MathHelper.sin(sunAngle);
@@ -106,15 +117,24 @@ final class WeatherSky {
         float focus = WeatherProfile.smooth((solar.y + 0.38f) / 0.32f);
         Vector3f sunColor = rgb(light.sunRed, light.sunGreen, light.sunBlue);
         Vector3f lightTint = rgb(light.red, light.green, light.blue);
+        float nightWeight = 1 - light.level;
         if (style != 0) {
             SkyKey sky = skyAt(switch (style) {
                 case 2 -> STORM;
                 case 3 -> STARS;
+                case 4 -> AURORA;
                 default -> CLEAR;
             }, hour);
+            float auroraVal = switch (style) {
+                case 2 -> 0.0f;
+                case 3 -> 0.42f * auroraScale;
+                case 4 -> sky.aurora * auroraScale;
+                default -> 0.34f * nightWeight * auroraScale;
+            };
+            float meteorVal = style == 2 ? 0.0f : sky.meteors * meteorScale;
             return new State(sky.zenith, sky.horizon, sky.nadir, sun, sunColor, sky.sunSize * disk, sky.sunGlare * disk,
                     sky.cloudCover, sky.cloudDark, sky.cloudSpeed, sky.cloudScale, sky.cloudLit, sky.cloudShadow,
-                    sky.stars, sky.band, sky.aurora, sky.meteors, Math.min(1.4f, sky.haze * hazeStrength),
+                    sky.stars, sky.band, auroraVal, meteorVal, Math.min(1.4f, sky.haze * hazeStrength),
                     sky.hazeColor, solar, focus, rgb(0.8f, 0.86f, 1.05f), sky.brightness, sky.flashRate, lightTint, light.reflection);
         }
 
@@ -123,15 +143,18 @@ final class WeatherSky {
             case FOG -> FOG;
             default -> RAIN;
         };
-        float nightWeight = 1 - light.level;
+        float nightAurora = profile == WeatherProfile.SNOW ? (0.68f * nightWeight * auroraScale)
+                : (profile == WeatherProfile.FOG ? 0.0f : 0.25f * nightWeight * auroraScale);
+        float nightMeteors = Math.max(sky.meteors, profile == WeatherProfile.SNOW ? 0.22f : 0.12f)
+                * (0.12f + 0.88f * nightWeight) * meteorScale;
         Vector3f zenith = tint(sky.zenith, lightTint, light.level * light.zenith, 0.45f);
         Vector3f horizon = tint(sky.horizon, lightTint, light.level, 1).lerp(zenith, nightWeight * 0.72f);
         return new State(zenith, horizon, tint(sky.nadir, lightTint, light.level * light.zenith, 0.7f), sun, sunColor,
                 (night ? Math.max(sky.sunSize, 0.018f) : sky.sunSize) * disk, sky.sunGlare * light.glare * disk,
                 sky.cloudCover, sky.cloudDark, sky.cloudSpeed, sky.cloudScale, tint(sky.cloudLit, lightTint, light.level, 1),
                 tint(sky.cloudShadow, lightTint, light.level, 1), Math.min(1.2f, sky.stars + light.stars),
-                Math.min(1.2f, sky.band + light.band), sky.aurora * (0.2f + 0.8f * nightWeight),
-                sky.meteors * (0.12f + 0.88f * nightWeight),
+                Math.min(1.2f, sky.band + light.band), Math.max(sky.aurora * (0.2f + 0.8f * nightWeight), nightAurora),
+                profile == WeatherProfile.FOG ? 0.0f : nightMeteors,
                 Math.min(1.2f, sky.haze * light.haze * hazeStrength * (1 - nightWeight * 0.55f)),
                 tint(sky.hazeColor, lightTint, light.level, 1), solar, focus, rgb(0.8f, 0.86f, 1.05f),
                 sky.brightness * light.brightness, sky.flashRate, lightTint, light.reflection);

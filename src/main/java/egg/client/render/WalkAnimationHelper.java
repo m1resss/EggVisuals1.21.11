@@ -12,6 +12,7 @@ import net.minecraft.client.render.entity.state.BipedEntityRenderState;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.entity.EntityPose;
+import net.minecraft.entity.PlayerLikeEntity;
 import net.minecraft.util.Arm;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
@@ -19,17 +20,149 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
+import java.util.Iterator;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 public final class WalkAnimationHelper {
     private static final float LEG_JOINT_Y = 6.0f;
     private static final float ARM_JOINT_Y = 4.0f;
+    private static final float BODY_JOINT_Y = 6.0f;
+
+    private static final Map<Integer, MotionTrack> TRACKS = new ConcurrentHashMap<>();
+    private static int trackCleanupCounter = 0;
 
     private WalkAnimationHelper() {
+    }
+
+    private static final class MotionTrack {
+        long lastNanos;
+        float prevBodyYaw;
+        float prevHeadYaw;
+        float bodyYawRate;
+        float headYawRate;
+        float turnActivity;
+        float turnPhase;
+        float bodyYawDelta;
+        float sprintBlend;
+        float airBlend;
+        float velY;
+        float minAirVelY;
+        float landImpact;
+        boolean wasAirborne;
+        float prevSwing;
+        int attackCombo;
+    }
+
+    public static void updateRenderState(PlayerLikeEntity entity, PlayerEntityRenderState state, float tickDelta, boolean running) {
+        if (entity == null || !(state instanceof BendsRenderState bs)) {
+            return;
+        }
+        Fun fun = Fun.getInstance();
+        if (fun == null || !fun.isBendsEnabled()) {
+            return;
+        }
+
+        long now = System.nanoTime();
+        MotionTrack t = TRACKS.get(entity.getId());
+        float bodyYaw = MathHelper.lerpAngleDegrees(tickDelta, entity.lastBodyYaw, entity.bodyYaw);
+        float headYaw = MathHelper.lerpAngleDegrees(tickDelta, entity.lastHeadYaw, entity.headYaw);
+
+        if (t == null) {
+            t = new MotionTrack();
+            t.lastNanos = now;
+            t.prevBodyYaw = bodyYaw;
+            t.prevHeadYaw = headYaw;
+            t.wasAirborne = !entity.isOnGround();
+            TRACKS.put(entity.getId(), t);
+        }
+
+        float dt = (now - t.lastNanos) / 1_000_000_000.0f;
+        if (dt <= 0.0001f || dt > 0.25f) {
+            dt = 0.016f;
+        }
+        t.lastNanos = now;
+
+        float dBody = MathHelper.wrapDegrees(bodyYaw - t.prevBodyYaw);
+        float dHead = MathHelper.wrapDegrees(headYaw - t.prevHeadYaw);
+        t.prevBodyYaw = bodyYaw;
+        t.prevHeadYaw = headYaw;
+
+        float instantBodyRate = dBody / dt;
+        float instantHeadRate = dHead / dt;
+        t.bodyYawRate = expLerp(t.bodyYawRate, instantBodyRate, dt * 14.0f);
+        t.headYawRate = expLerp(t.headYawRate, instantHeadRate, dt * 16.0f);
+        t.bodyYawDelta = expLerp(t.bodyYawDelta, MathHelper.clamp(t.bodyYawRate / 220.0f, -1.0f, 1.0f), dt * 12.0f);
+
+        boolean grounded = entity.isOnGround() && !state.isSwimming && !state.isGliding && !state.hasVehicle && !state.usingRiptide;
+        float standingFactor = MathHelper.clamp(1.0f - (state.limbSwingAmplitude - 0.06f) / 0.26f, 0.0f, 1.0f);
+        float headBodyOffset = Math.abs(MathHelper.wrapDegrees(headYaw - bodyYaw));
+        float headAssist = Math.abs(t.headYawRate) / 260.0f * MathHelper.clamp((headBodyOffset - 10.0f) / 20.0f, 0.20f, 1.0f);
+        float turnIntensity = MathHelper.clamp(Math.abs(t.bodyYawRate) / 120.0f + headAssist, 0.0f, 1.35f);
+        float targetTurn = grounded ? MathHelper.clamp(turnIntensity * standingFactor, 0.0f, 1.0f) : 0.0f;
+
+        float turnSmoothing = targetTurn > t.turnActivity ? dt * 14.0f : dt * 7.0f;
+        t.turnActivity = expLerp(t.turnActivity, targetTurn, turnSmoothing);
+        if (t.turnActivity > 0.015f) {
+            float dir = Math.abs(t.bodyYawRate) > 8.0f ? Math.signum(t.bodyYawRate) : Math.signum(t.headYawRate);
+            if (dir == 0.0f) dir = 1.0f;
+            t.turnPhase += dt * (4.8f + 9.2f * Math.min(turnIntensity, 1.2f)) * dir;
+        }
+
+        boolean sprinting = (running || entity.isSprinting()) && state.limbSwingAmplitude > 0.22f && !state.isInSneakingPose;
+        t.sprintBlend = expLerp(t.sprintBlend, sprinting ? 1.0f : 0.0f, dt * 10.0f);
+
+        boolean airborne = !entity.isOnGround() && !state.isSwimming && !state.isGliding && !state.hasVehicle && !state.usingRiptide;
+        float vy = (float) entity.getVelocity().y;
+        if (Math.abs(vy) < 0.001f && airborne) {
+            vy = (float) (entity.getY() - entity.lastY);
+        }
+        t.velY = expLerp(t.velY, vy, dt * 16.0f);
+        t.airBlend = expLerp(t.airBlend, airborne ? 1.0f : 0.0f, dt * (airborne ? 13.0f : 18.0f));
+
+        if (airborne) {
+            t.minAirVelY = Math.min(t.minAirVelY, vy);
+        } else {
+            if (t.wasAirborne && t.minAirVelY < -0.14f) {
+                t.landImpact = Math.max(t.landImpact, MathHelper.clamp((-t.minAirVelY - 0.12f) * 1.85f, 0.22f, 1.0f));
+            }
+            t.minAirVelY = 0.0f;
+        }
+        t.wasAirborne = airborne;
+        t.landImpact = Math.max(0.0f, t.landImpact - dt * 4.2f);
+
+        if (state.handSwingProgress > 0.0f && t.prevSwing <= 0.001f) {
+            t.attackCombo = (t.attackCombo + 1) % 3;
+        }
+        t.prevSwing = state.handSwingProgress;
+
+        bs.egg$setSprintBlend(t.sprintBlend);
+        bs.egg$setAirBlend(t.airBlend);
+        bs.egg$setVerticalVel(t.velY);
+        bs.egg$setLandImpact(t.landImpact);
+        bs.egg$setTurnStepPhase(t.turnPhase);
+        bs.egg$setTurnStepActivity(t.turnActivity);
+        bs.egg$setBodyYawDelta(t.bodyYawDelta);
+        bs.egg$setAttackCombo(t.attackCombo);
+
+        if ((++trackCleanupCounter & 127) == 0 && TRACKS.size() > 32) {
+            Iterator<Map.Entry<Integer, MotionTrack>> it = TRACKS.entrySet().iterator();
+            while (it.hasNext()) {
+                if (now - it.next().getValue().lastNanos > 10_000_000_000L) {
+                    it.remove();
+                }
+            }
+        }
+    }
+
+    private static float expLerp(float current, float target, float factor) {
+        return MathHelper.lerp(MathHelper.clamp(factor, 0.0f, 1.0f), current, target);
     }
 
     public static void clearBends(BipedEntityModel<?> model) {
         setBend(model.head, 0.0f, 0.0f, 0.0f);
         setBend(model.hat, 0.0f, 0.0f, 0.0f);
-        setBend(model.body, 0.0f, 0.0f, 0.0f);
+        setBend(model.body, 0.0f, BODY_JOINT_Y, 0.0f);
         setBend(model.rightArm, 0.0f, ARM_JOINT_Y, 0.0f);
         setBend(model.leftArm, 0.0f, ARM_JOINT_Y, 0.0f);
         setBend(model.rightLeg, 0.0f, LEG_JOINT_Y, 0.0f);
@@ -39,13 +172,62 @@ public final class WalkAnimationHelper {
     public static void applyBiped(BipedEntityRenderState state, BipedEntityModel<?> model) {
         if (!(state instanceof PlayerEntityRenderState)) return;
         Fun fun = ModuleManager.getInstance().getModule(Fun.class);
-        if (fun == null || !fun.isEnabled() || !fun.isRealisticWalk()) return;
-        if (KillEffect.isRenderingShahed(state) || KillEffect.isRenderingKillModel(state) || KillEffect.isRenderingAscension(state)) return;
+        if (fun == null || !fun.isBendsEnabled()) return;
+        if (KillEffect.isRenderingShahed(state) || KillEffect.isRenderingCrystalImpale(state)
+                || KillEffect.isRenderingKillModel(state) || KillEffect.isRenderingAscension(state)) return;
         if (state instanceof BedrockRunState running && running.egg$isBedrockRunning()) return;
-        if (state.isInSneakingPose || state.isSwimming || state.isGliding || state.hasVehicle
-                || state.usingRiptide || state.sleepingDirection != null || state.pose != EntityPose.STANDING) {
+        if (state.isGliding || state.hasVehicle || state.usingRiptide || state.sleepingDirection != null) {
             return;
         }
+        if (state.pose != EntityPose.STANDING && state.pose != EntityPose.CROUCHING && state.pose != EntityPose.SWIMMING) {
+            return;
+        }
+
+        boolean moBends = fun.isMoBends();
+        boolean turnStepEnabled = fun.isTurnStep();
+        boolean airAndLandEnabled = fun.isAirAndLand();
+
+        float sprintBlend = 0.0f;
+        float airBlend = 0.0f;
+        float velY = 0.0f;
+        float landImpact = 0.0f;
+        float turnPhase = 0.0f;
+        float turnActivity = 0.0f;
+        float bodyYawDelta = 0.0f;
+        int attackCombo = 0;
+
+        if (state instanceof BendsRenderState bs) {
+            sprintBlend = bs.egg$getSprintBlend();
+            airBlend = airAndLandEnabled ? bs.egg$getAirBlend() : 0.0f;
+            velY = bs.egg$getVerticalVel();
+            landImpact = airAndLandEnabled ? bs.egg$getLandImpact() : 0.0f;
+            turnPhase = bs.egg$getTurnStepPhase();
+            turnActivity = turnStepEnabled ? bs.egg$getTurnStepActivity() : 0.0f;
+            bodyYawDelta = bs.egg$getBodyYawDelta();
+            attackCombo = bs.egg$getAttackCombo();
+        }
+
+        if (state.isSwimming || state.pose == EntityPose.SWIMMING) {
+            applySwimmingPose(state, model, moBends);
+            return;
+        }
+
+        if (state.isInSneakingPose || state.pose == EntityPose.CROUCHING) {
+            applySneakingPose(state, model, fun, moBends, turnPhase, turnActivity);
+            return;
+        }
+
+        applyStandingAndLocomotion(
+                state, model, fun, moBends,
+                sprintBlend, airBlend, velY, landImpact,
+                turnPhase, turnActivity, bodyYawDelta, attackCombo
+        );
+    }
+
+    private static void applyStandingAndLocomotion(
+            BipedEntityRenderState state, BipedEntityModel<?> model, Fun fun, boolean moBends,
+            float sprintBlend, float airBlend, float velY, float landImpact,
+            float turnPhase, float turnActivity, float bodyYawDelta, int attackCombo) {
 
         float rawAmp = MathHelper.clamp(state.limbSwingAmplitude, 0.0f, 1.4f);
         float move = MathHelper.clamp(rawAmp * 1.15f, 0.0f, 1.0f);
@@ -56,89 +238,364 @@ public final class WalkAnimationHelper {
         float cosL = -cosR;
         float sinL = -sinR;
 
-        float lean = 0.21f * move;
-        float bob = Math.abs(sinR) * 0.85f * move + (MathHelper.sin(state.age * 0.08f) * 0.12f) * (1.0f - move * 0.7f);
-        float torsoTwist = -cosR * 0.14f * move;
+        float groundWeight = 1.0f - airBlend;
+        float idleWeight = MathHelper.clamp(1.0f - move * 1.35f, 0.0f, 1.0f) * groundWeight;
 
-        model.body.pitch = lean;
-        model.body.yaw = torsoTwist;
-        model.body.roll = -sinR * 0.035f * move;
-        model.body.originY = bob;
+        // Torso lean & waist flex: Mo' Bends has punchier sprint lean; Lively Bends adds turn banking
+        float walkLean = moBends ? 0.16f : 0.14f;
+        float sprintLean = moBends ? 0.40f : 0.33f;
+        float baseLean = MathHelper.lerp(sprintBlend, walkLean, sprintLean) * move;
+        float landSquat = landImpact * (moBends ? 0.34f : 0.40f) * groundWeight;
+        float airPitchOffset = airBlend * (velY > 0.0f ? -0.05f : 0.14f);
+        float lean = baseLean + landSquat + airPitchOffset;
 
-        model.head.originY = bob;
-        model.head.pitch += 0.04f * move;
-        model.hat.originY = model.head.originY;
-        model.hat.pitch = model.head.pitch;
+        float waistBend = MathHelper.lerp(sprintBlend, 0.04f, moBends ? 0.15f : 0.11f) * move + landImpact * 0.16f * groundWeight;
 
-        float hipZ = MathHelper.sin(lean) * 11.3f;
-        float hipY = 12.0f * MathHelper.cos(lean) + bob;
+        // Breathing & weight shift when idle
+        float breath = MathHelper.sin(state.age * (moBends ? 0.075f : 0.065f));
+        float weightShift = MathHelper.sin(state.age * 0.042f) * (moBends ? 0.18f : 0.32f) * idleWeight * (1.0f - turnActivity * 0.85f);
 
+        float walkBob = Math.abs(sinR) * MathHelper.lerp(sprintBlend, 0.65f, moBends ? 1.15f : 0.95f) * move * groundWeight;
+        float idleBob = (breath * 0.16f) * idleWeight;
+        float turnSin = MathHelper.sin(turnPhase);
+        float turnBob = Math.abs(turnSin) * 0.38f * turnActivity * idleWeight;
+        float bob = walkBob + idleBob + turnBob;
+
+        // Torso twist & banking
+        float lookAssist = (!moBends ? MathHelper.clamp(state.relativeHeadYaw * 0.017453292f * 0.16f, -0.18f, 0.18f) : 0.0f) * idleWeight;
+        float torsoTwist = -cosR * MathHelper.lerp(sprintBlend, 0.12f, moBends ? 0.24f : 0.19f) * move + lookAssist;
+        float bankRoll = (!moBends ? bodyYawDelta * 0.18f * (0.25f + 0.75f * move) : bodyYawDelta * 0.08f * sprintBlend);
+        float torsoRoll = -sinR * 0.04f * move + bankRoll + weightShift * 0.07f;
+
+        // Leg kinematics: walk/sprint + turn-in-place step + idle stance + jump/fall + land squash
         float liftR = Math.max(0.0f, -sinR);
         float stanceR = Math.max(0.0f, sinR);
-        float thighPitchR = (cosR * 1.08f - liftR * 0.48f) * move;
-        float kneeR = (0.12f + 0.98f * liftR + 0.20f * stanceR) * move + 0.06f * (1.0f - move);
-
         float liftL = Math.max(0.0f, -sinL);
         float stanceL = Math.max(0.0f, sinL);
-        float thighPitchL = (cosL * 1.08f - liftL * 0.48f) * move;
-        float kneeL = (0.12f + 0.98f * liftL + 0.20f * stanceL) * move + 0.06f * (1.0f - move);
 
+        float thighScale = MathHelper.lerp(sprintBlend, moBends ? 1.02f : 0.96f, moBends ? 1.24f : 1.16f);
+        float kneeDrive = MathHelper.lerp(sprintBlend, moBends ? 1.06f : 0.95f, moBends ? 1.38f : 1.26f);
+
+        float walkThighR = (cosR * thighScale - liftR * 0.42f) * move;
+        float walkKneeR = (0.10f + kneeDrive * liftR + 0.18f * stanceR) * move;
+
+        float walkThighL = (cosL * thighScale - liftL * 0.42f) * move;
+        float walkKneeL = (0.10f + kneeDrive * liftL + 0.18f * stanceL) * move;
+
+        // Idle heroic / relaxed stance
+        float idleThighR = (moBends ? -0.09f : -0.11f + breath * 0.015f) * idleWeight;
+        float idleThighL = (moBends ? 0.08f : 0.09f - breath * 0.015f) * idleWeight;
+        float idleKneeR = (moBends ? 0.18f : 0.16f) * idleWeight;
+        float idleKneeL = (moBends ? 0.14f : 0.12f) * idleWeight;
+
+        // Turn-in-place alternating small steps when rotating camera while standing
+        float stepLiftR = Math.max(0.0f, turnSin);
+        float stepLiftL = Math.max(0.0f, -turnSin);
+        float turnAmp = turnActivity * idleWeight;
+        float turnThighR = (-0.40f * stepLiftR + 0.12f * stepLiftL) * turnAmp;
+        float turnThighL = (-0.40f * stepLiftL + 0.12f * stepLiftR) * turnAmp;
+        float turnKneeR = (0.76f * stepLiftR + 0.16f * stepLiftL) * turnAmp;
+        float turnKneeL = (0.76f * stepLiftL + 0.16f * stepLiftR) * turnAmp;
+        float turnYawBias = bodyYawDelta * 0.24f * turnAmp;
+
+        // Air / Jump / Fall pose
+        float riseFactor = MathHelper.clamp((velY + 0.05f) * 2.8f, 0.0f, 1.0f);
+        float airThighR = MathHelper.lerp(0.18f, -0.78f, riseFactor) * airBlend;
+        float airThighL = MathHelper.lerp(-0.26f, 0.24f, riseFactor) * airBlend;
+        float airKneeR = MathHelper.lerp(0.62f, 1.24f, riseFactor) * airBlend;
+        float airKneeL = MathHelper.lerp(0.74f, 0.56f, riseFactor) * airBlend;
+
+        // Landing absorption bend
+        float landThigh = -0.58f * landImpact * groundWeight;
+        float landKnee = 1.12f * landImpact * groundWeight;
+
+        float thighPitchR = walkThighR * groundWeight + idleThighR + turnThighR + airThighR + landThigh;
+        float thighPitchL = walkThighL * groundWeight + idleThighL + turnThighL + airThighL + landThigh;
+        float kneeR = MathHelper.clamp(walkKneeR * groundWeight + idleKneeR + turnKneeR + airKneeR + landKnee, 0.0f, 1.72f);
+        float kneeL = MathHelper.clamp(walkKneeL * groundWeight + idleKneeL + turnKneeL + airKneeL + landKnee, 0.0f, 1.72f);
+
+        // Keep feet planted cleanly on ground when knees/hips compress (squat/land/idle bend)
+        float dropR = 6.0f * MathHelper.cos(thighPitchR) + 6.0f * MathHelper.cos(thighPitchR + kneeR);
+        float dropL = 6.0f * MathHelper.cos(thighPitchL) + 6.0f * MathHelper.cos(thighPitchL + kneeL);
+        float lowestReach = Math.max(dropR, dropL);
+        float groundShift = Math.max(0.0f, 12.0f - lowestReach) * groundWeight;
+
+        float torsoY = bob + groundShift;
+        model.body.pitch = lean;
+        model.body.yaw = torsoTwist;
+        model.body.roll = torsoRoll;
+        model.body.originX = weightShift;
+        model.body.originY = torsoY;
+        model.body.originZ = 0.0f;
+        setBend(model.body, waistBend, BODY_JOINT_Y, 0.0f);
+
+        model.head.originX = weightShift;
+        model.head.originY = torsoY;
+        model.head.originZ = 0.0f;
+        model.head.pitch += lean * 0.22f + breath * 0.015f * idleWeight;
+        model.hat.originX = model.head.originX;
+        model.hat.originY = model.head.originY;
+        model.hat.originZ = model.head.originZ;
+        model.hat.pitch = model.head.pitch;
+        model.hat.yaw = model.head.yaw;
+
+        // Align hip sockets to bottom of leaned + waist-bent torso
+        float hipZ = 6.0f * MathHelper.sin(lean) + 5.6f * MathHelper.sin(lean + waistBend);
+        float hipY = 6.0f * MathHelper.cos(lean) + 6.0f * MathHelper.cos(lean + waistBend) + torsoY;
+        float yawOffsetX = MathHelper.sin(torsoTwist) * 1.6f;
+
+        float legSpread = (moBends ? 0.055f : 0.045f) + 0.08f * airBlend + 0.04f * landImpact;
         model.rightLeg.pitch = thighPitchR;
-        model.rightLeg.yaw = -torsoTwist * 0.45f;
-        model.rightLeg.roll = 0.03f;
-        model.rightLeg.originY = hipY - liftR * 0.65f * move;
-        model.rightLeg.originZ = hipZ - MathHelper.sin(torsoTwist) * 1.6f;
+        model.rightLeg.yaw = -torsoTwist * 0.45f + (moBends ? 0.05f : 0.07f) * idleWeight + turnYawBias;
+        model.rightLeg.roll = legSpread;
+        model.rightLeg.originX = -1.9f + weightShift * 0.45f;
+        model.rightLeg.originY = hipY - liftR * 0.65f * move * groundWeight - stepLiftR * 0.85f * turnAmp;
+        model.rightLeg.originZ = hipZ - yawOffsetX + (moBends ? -0.25f : -0.35f) * idleWeight;
 
         model.leftLeg.pitch = thighPitchL;
-        model.leftLeg.yaw = -torsoTwist * 0.45f;
-        model.leftLeg.roll = -0.03f;
-        model.leftLeg.originY = hipY - liftL * 0.65f * move;
-        model.leftLeg.originZ = hipZ + MathHelper.sin(torsoTwist) * 1.6f;
+        model.leftLeg.yaw = -torsoTwist * 0.45f - (moBends ? 0.05f : 0.07f) * idleWeight + turnYawBias;
+        model.leftLeg.roll = -legSpread;
+        model.leftLeg.originX = 1.9f + weightShift * 0.45f;
+        model.leftLeg.originY = hipY - liftL * 0.65f * move * groundWeight - stepLiftL * 0.85f * turnAmp;
+        model.leftLeg.originZ = hipZ + yawOffsetX + (moBends ? 0.25f : 0.35f) * idleWeight;
 
         setBend(model.rightLeg, kneeR, LEG_JOINT_Y, 0.0f);
         setBend(model.leftLeg, kneeL, LEG_JOINT_Y, 0.0f);
 
-        float idleBreath = MathHelper.sin(state.age * 0.07f) * 0.03f;
+        // Arms
+        if (!shouldYieldArmsToRaisedArms(state, fun)) {
+            applyStandingArms(
+                    state, model, moBends,
+                    move, sprintBlend, airBlend, velY, landImpact,
+                    groundWeight, idleWeight, turnAmp, stepLiftR, stepLiftL,
+                    torsoY, torsoTwist, weightShift, yawOffsetX, breath, attackCombo
+            );
+        } else {
+            model.rightArm.originY = 2.0f + torsoY;
+            model.leftArm.originY = 2.0f + torsoY;
+        }
+    }
+
+    private static void applyStandingArms(
+            BipedEntityRenderState state, BipedEntityModel<?> model, boolean moBends,
+            float move, float sprintBlend, float airBlend, float velY, float landImpact,
+            float groundWeight, float idleWeight, float turnAmp, float stepLiftR, float stepLiftL,
+            float torsoY, float torsoTwist, float weightShift, float yawOffsetX, float breath, int attackCombo) {
+
+        float phase = state.limbSwingAnimationProgress * 0.6662f;
+        float cosR = MathHelper.cos(phase);
+        float cosL = -cosR;
+
+        float armSwingAmp = MathHelper.lerp(sprintBlend, moBends ? 0.90f : 0.82f, moBends ? 1.15f : 1.05f);
+        float elbowIdle = moBends ? 0.34f : 0.24f;
+        float elbowSprint = moBends ? 1.15f : 1.05f;
+
+        boolean busyRight = isArmPoseOverridden(state, true);
+        boolean busyLeft = isArmPoseOverridden(state, false);
+        boolean swingingRight = state.handSwingProgress > 0.0f && state.mainArm == Arm.RIGHT && !busyRight;
+        boolean swingingLeft = state.handSwingProgress > 0.0f && state.mainArm == Arm.LEFT && !busyLeft;
+
+        // Right arm
+        model.rightArm.originX = -5.0f + weightShift;
+        model.rightArm.originY = 2.0f + torsoY;
+        model.rightArm.originZ = yawOffsetX;
+        if (!busyRight) {
+            if (swingingRight) {
+                applyAttackSwingArm(state, model.rightArm, model.body, true, attackCombo, torsoTwist, moBends);
+            } else {
+                float fwdR = Math.max(0.0f, -cosL);
+                float walkArmR = (cosL * armSwingAmp - fwdR * 0.22f) * move * groundWeight;
+                float idleArmR = (breath * 0.03f + 0.04f) * idleWeight + stepLiftL * 0.14f * turnAmp;
+                float airArmR = MathHelper.lerp(-0.45f, -0.95f, MathHelper.clamp((velY + 0.1f) * 2.5f, 0.0f, 1.0f)) * airBlend;
+                float landArmR = 0.22f * landImpact * groundWeight;
+
+                model.rightArm.pitch = walkArmR + idleArmR + airArmR + landArmR;
+                model.rightArm.yaw = torsoTwist * 0.65f - 0.16f * sprintBlend * move;
+                model.rightArm.roll = 0.09f + 0.07f * move + 0.32f * airBlend + breath * 0.02f * idleWeight;
+
+                float elbowR = elbowIdle * (1.0f - move * 0.4f)
+                        + (0.28f + elbowSprint * fwdR) * move * groundWeight
+                        + 0.48f * sprintBlend * move * groundWeight
+                        + 0.42f * airBlend + 0.30f * landImpact * groundWeight;
+                setBend(model.rightArm, -MathHelper.clamp(elbowR, 0.08f, 1.65f), ARM_JOINT_Y, 0.0f);
+            }
+        } else {
+            setBend(model.rightArm, 0.0f, ARM_JOINT_Y, 0.0f);
+        }
+
+        // Left arm
+        model.leftArm.originX = 5.0f + weightShift;
+        model.leftArm.originY = 2.0f + torsoY;
+        model.leftArm.originZ = -yawOffsetX;
+        if (!busyLeft) {
+            if (swingingLeft) {
+                applyAttackSwingArm(state, model.leftArm, model.body, false, attackCombo, torsoTwist, moBends);
+            } else {
+                float fwdL = Math.max(0.0f, -cosR);
+                float walkArmL = (cosR * armSwingAmp - fwdL * 0.22f) * move * groundWeight;
+                float idleArmL = (-breath * 0.03f - 0.03f) * idleWeight + stepLiftR * 0.14f * turnAmp;
+                float airArmL = MathHelper.lerp(-0.35f, -0.75f, MathHelper.clamp((velY + 0.1f) * 2.5f, 0.0f, 1.0f)) * airBlend;
+                float landArmL = 0.22f * landImpact * groundWeight;
+
+                model.leftArm.pitch = walkArmL + idleArmL + airArmL + landArmL;
+                model.leftArm.yaw = torsoTwist * 0.65f + 0.16f * sprintBlend * move;
+                model.leftArm.roll = -0.09f - 0.07f * move - 0.32f * airBlend - breath * 0.02f * idleWeight;
+
+                float elbowL = elbowIdle * (1.0f - move * 0.4f)
+                        + (0.28f + elbowSprint * fwdL) * move * groundWeight
+                        + 0.48f * sprintBlend * move * groundWeight
+                        + 0.42f * airBlend + 0.30f * landImpact * groundWeight;
+                setBend(model.leftArm, -MathHelper.clamp(elbowL, 0.08f, 1.65f), ARM_JOINT_Y, 0.0f);
+            }
+        } else {
+            setBend(model.leftArm, 0.0f, ARM_JOINT_Y, 0.0f);
+        }
+    }
+
+    private static void applyAttackSwingArm(
+            BipedEntityRenderState state, ModelPart arm, ModelPart body, boolean right,
+            int combo, float baseTorsoTwist, boolean moBends) {
+        float s = state.handSwingProgress;
+        float arc = MathHelper.sin(s * MathHelper.PI);
+        float side = right ? 1.0f : -1.0f;
+
+        float windup = s < 0.28f ? -MathHelper.sin((s / 0.28f) * MathHelper.PI * 0.5f) : 0.0f;
+        float slash = MathHelper.sin(MathHelper.clamp((s - 0.15f) / 0.85f, 0.0f, 1.0f) * MathHelper.PI);
+
+        if (combo == 1) {
+            // Horizontal cross slash
+            arm.pitch = -1.25f * arc + windup * 0.4f;
+            arm.yaw = side * (0.55f - 1.35f * slash);
+            arm.roll = side * (0.55f * arc);
+        } else if (combo == 2) {
+            // Overhead cleave
+            arm.pitch = -1.95f * Math.max(0.0f, 1.0f - s * 1.4f) + 0.45f * slash;
+            arm.yaw = side * (0.15f - 0.35f * slash);
+            arm.roll = side * 0.18f;
+        } else {
+            // Classic diagonal slash
+            arm.pitch = -1.55f * arc + windup * 0.35f;
+            arm.yaw = side * (0.35f - 0.95f * slash);
+            arm.roll = side * (0.32f * arc);
+        }
+
+        body.yaw = baseTorsoTwist + side * (-0.28f * slash + 0.18f * arc);
+        float elbow = (moBends ? 0.55f : 0.48f) - 0.25f * slash;
+        setBend(arm, -MathHelper.clamp(elbow, 0.15f, 1.15f), ARM_JOINT_Y, 0.0f);
+    }
+
+    private static void applySneakingPose(
+            BipedEntityRenderState state, BipedEntityModel<?> model, Fun fun, boolean moBends,
+            float turnPhase, float turnActivity) {
+        float move = MathHelper.clamp(state.limbSwingAmplitude * 1.25f, 0.0f, 1.0f);
+        float phase = state.limbSwingAnimationProgress * 0.6662f;
+        float cosR = MathHelper.cos(phase);
+        float sinR = MathHelper.sin(phase);
+        float cosL = -cosR;
+        float sinL = -sinR;
+
+        float lean = moBends ? 0.52f : 0.46f;
+        float waistBend = 0.20f;
+        float bob = Math.abs(sinR) * 0.55f * move;
+
+        float thighR = -0.52f + cosR * 0.68f * move;
+        float thighL = -0.52f + cosL * 0.68f * move;
+        float kneeR = MathHelper.clamp(0.98f + Math.max(0.0f, -sinR) * 0.48f * move, 0.6f, 1.65f);
+        float kneeL = MathHelper.clamp(0.98f + Math.max(0.0f, -sinL) * 0.48f * move, 0.6f, 1.65f);
+
+        if (fun.isTurnStep() && turnActivity > 0.01f && move < 0.2f) {
+            float ts = MathHelper.sin(turnPhase);
+            thighR -= 0.22f * Math.max(0.0f, ts) * turnActivity;
+            thighL -= 0.22f * Math.max(0.0f, -ts) * turnActivity;
+            kneeR += 0.30f * Math.max(0.0f, ts) * turnActivity;
+            kneeL += 0.30f * Math.max(0.0f, -ts) * turnActivity;
+        }
+
+        float dropR = 6.0f * MathHelper.cos(thighR) + 6.0f * MathHelper.cos(thighR + kneeR);
+        float dropL = 6.0f * MathHelper.cos(thighL) + 6.0f * MathHelper.cos(thighL + kneeL);
+        float groundShift = Math.max(0.0f, 12.0f - Math.max(dropR, dropL));
+        float torsoY = 1.6f + bob + groundShift * 0.72f;
+
+        model.body.pitch = lean;
+        model.body.yaw = -cosR * 0.09f * move;
+        model.body.roll = 0.0f;
+        model.body.originY = torsoY;
+        model.body.originZ = 0.0f;
+        setBend(model.body, waistBend, BODY_JOINT_Y, 0.0f);
+
+        model.head.originY = torsoY + 0.6f;
+        model.head.originZ = 0.0f;
+        model.hat.originY = model.head.originY;
+        model.hat.originZ = model.head.originZ;
+
+        float hipZ = 6.0f * MathHelper.sin(lean) + 5.6f * MathHelper.sin(lean + waistBend);
+        float hipY = 6.0f * MathHelper.cos(lean) + 6.0f * MathHelper.cos(lean + waistBend) + torsoY;
+
+        model.rightLeg.pitch = thighR;
+        model.rightLeg.yaw = 0.06f;
+        model.rightLeg.roll = 0.08f;
+        model.rightLeg.originX = -2.0f;
+        model.rightLeg.originY = hipY;
+        model.rightLeg.originZ = hipZ;
+
+        model.leftLeg.pitch = thighL;
+        model.leftLeg.yaw = -0.06f;
+        model.leftLeg.roll = -0.08f;
+        model.leftLeg.originX = 2.0f;
+        model.leftLeg.originY = hipY;
+        model.leftLeg.originZ = hipZ;
+
+        setBend(model.rightLeg, kneeR, LEG_JOINT_Y, 0.0f);
+        setBend(model.leftLeg, kneeL, LEG_JOINT_Y, 0.0f);
+
+        if (!shouldYieldArmsToRaisedArms(state, fun)) {
+            if (!isArmPoseOverridden(state, true)) {
+                model.rightArm.pitch = -0.25f + cosL * 0.55f * move;
+                model.rightArm.roll = 0.14f;
+                model.rightArm.originY = 2.0f + torsoY;
+                setBend(model.rightArm, -0.72f, ARM_JOINT_Y, 0.0f);
+            }
+            if (!isArmPoseOverridden(state, false)) {
+                model.leftArm.pitch = -0.25f + cosR * 0.55f * move;
+                model.leftArm.roll = -0.14f;
+                model.leftArm.originY = 2.0f + torsoY;
+                setBend(model.leftArm, -0.72f, ARM_JOINT_Y, 0.0f);
+            }
+        }
+    }
+
+    private static void applySwimmingPose(BipedEntityRenderState state, BipedEntityModel<?> model, boolean moBends) {
+        float t = state.age * 0.28f;
+        float kickR = MathHelper.sin(t);
+        float kickL = -kickR;
+        float lean = MathHelper.clamp(state.leaningPitch, 0.0f, 1.0f);
+
+        float kneeR = MathHelper.clamp(0.32f + Math.max(0.0f, kickR) * (moBends ? 0.65f : 0.55f), 0.05f, 1.25f) * lean;
+        float kneeL = MathHelper.clamp(0.32f + Math.max(0.0f, kickL) * (moBends ? 0.65f : 0.55f), 0.05f, 1.25f) * lean;
+        setBend(model.rightLeg, kneeR, LEG_JOINT_Y, 0.0f);
+        setBend(model.leftLeg, kneeL, LEG_JOINT_Y, 0.0f);
+
+        float elbowR = MathHelper.clamp((0.35f + 0.50f * Math.max(0.0f, -kickL)) * lean, 0.0f, 1.15f);
+        float elbowL = MathHelper.clamp((0.35f + 0.50f * Math.max(0.0f, -kickR)) * lean, 0.0f, 1.15f);
+        if (!isArmPoseOverridden(state, true)) {
+            setBend(model.rightArm, -elbowR, ARM_JOINT_Y, 0.0f);
+        }
+        if (!isArmPoseOverridden(state, false)) {
+            setBend(model.leftArm, -elbowL, ARM_JOINT_Y, 0.0f);
+        }
+    }
+
+    private static boolean shouldYieldArmsToRaisedArms(BipedEntityRenderState state, Fun fun) {
+        if (!fun.isRaisedArms()) return false;
         MinecraftClient mc = MinecraftClient.getInstance();
         boolean isSelf = (mc != null && mc.player != null && (state instanceof PlayerEntityRenderState ps && (ps.id == mc.player.getId() || ps.id <= 0)));
         boolean isAlone = (mc != null && mc.world != null && mc.world.getPlayers().size() <= 1);
-        boolean raisedArms = fun.isRaisedArms() && (!isSelf || isAlone);
-        if (!raisedArms) {
-            boolean customRight = isArmBusy(state, true);
-            boolean customLeft = isArmBusy(state, false);
+        return !isSelf || isAlone;
+    }
 
-            if (!customRight) {
-                float armFwdR = Math.max(0.0f, -cosL);
-                model.rightArm.pitch = (cosL * 0.92f - armFwdR * 0.20f) * move + idleBreath;
-                model.rightArm.yaw = torsoTwist * 0.6f;
-                model.rightArm.roll = 0.08f + 0.07f * move;
-                model.rightArm.originY = 2.0f + bob;
-                model.rightArm.originZ = MathHelper.sin(torsoTwist) * 1.6f;
-                float elbowR = 0.16f + (0.28f + 0.68f * armFwdR) * move;
-                setBend(model.rightArm, -elbowR, ARM_JOINT_Y, 0.0f);
-            } else {
-                model.rightArm.originY = 2.0f + bob;
-                float swingElbow = state.handSwingProgress > 0.0f && state.mainArm == Arm.RIGHT
-                        ? 0.35f + 0.35f * MathHelper.sin(state.handSwingProgress * MathHelper.PI) : 0.24f;
-                setBend(model.rightArm, -swingElbow, ARM_JOINT_Y, 0.0f);
-            }
-
-            if (!customLeft) {
-                float armFwdL = Math.max(0.0f, -cosR);
-                model.leftArm.pitch = (cosR * 0.92f - armFwdL * 0.20f) * move - idleBreath;
-                model.leftArm.yaw = torsoTwist * 0.6f;
-                model.leftArm.roll = -0.08f - 0.07f * move;
-                model.leftArm.originY = 2.0f + bob;
-                model.leftArm.originZ = -MathHelper.sin(torsoTwist) * 1.6f;
-                float elbowL = 0.16f + (0.28f + 0.68f * armFwdL) * move;
-                setBend(model.leftArm, -elbowL, ARM_JOINT_Y, 0.0f);
-            } else {
-                model.leftArm.originY = 2.0f + bob;
-                float swingElbow = state.handSwingProgress > 0.0f && state.mainArm == Arm.LEFT
-                        ? 0.35f + 0.35f * MathHelper.sin(state.handSwingProgress * MathHelper.PI) : 0.24f;
-                setBend(model.leftArm, -swingElbow, ARM_JOINT_Y, 0.0f);
-            }
-        }
+    private static boolean isArmPoseOverridden(BipedEntityRenderState state, boolean right) {
+        BipedEntityModel.ArmPose pose = right ? state.rightArmPose : state.leftArmPose;
+        return pose != BipedEntityModel.ArmPose.EMPTY && pose != BipedEntityModel.ArmPose.ITEM;
     }
 
     public static void syncPlayerOverlays(PlayerEntityModel model) {
@@ -146,7 +603,7 @@ public final class WalkAnimationHelper {
         copyBend(model.leftLeg, model.leftPants);
         copyBend(model.rightArm, model.rightSleeve);
         copyBend(model.leftArm, model.leftSleeve);
-        setBend(model.jacket, 0.0f, 0.0f, 0.0f);
+        copyBend(model.body, model.jacket);
     }
 
     public static void applyBentArmToItem(ModelPart arm, MatrixStack matrices) {
@@ -161,12 +618,8 @@ public final class WalkAnimationHelper {
         }
     }
 
-    private static boolean isArmBusy(BipedEntityRenderState state, boolean right) {
-        BipedEntityModel.ArmPose pose = right ? state.rightArmPose : state.leftArmPose;
-        if (pose != BipedEntityModel.ArmPose.EMPTY && pose != BipedEntityModel.ArmPose.ITEM) {
-            return true;
-        }
-        return state.handSwingProgress > 0.0f && ((state.mainArm == Arm.RIGHT) == right);
+    public static void setPartBend(ModelPart part, float angle, float jointY) {
+        setBend(part, angle, jointY, 0.0f);
     }
 
     private static void setBend(ModelPart part, float angle, float jointY, float centerZ) {

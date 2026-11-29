@@ -1,6 +1,7 @@
 package egg.client.mixin;
 
 import egg.client.module.ModuleManager;
+import egg.client.module.misc.ServerAssistant;
 import egg.client.module.render.Cooldowns;
 import egg.client.module.render.Crosshair;
 import egg.client.module.render.NoRender;
@@ -24,6 +25,8 @@ public class InGameHudMixin {
     @Inject(method = "renderHotbarItem", at = @At("TAIL"))
     private void egg$drawHotbarCooldown(DrawContext context, int x, int y, RenderTickCounter counter,
                                        PlayerEntity player, ItemStack stack, int seed, CallbackInfo ci) {
+        ServerAssistant assistant = ServerAssistant.getInstance();
+        if (assistant != null) assistant.drawHotbarBind(context, x, y, player, stack);
         Cooldowns cooldowns = Cooldowns.getInstance();
         if (cooldowns != null) cooldowns.drawHotbarTimer(context, x, y, player, stack);
     }

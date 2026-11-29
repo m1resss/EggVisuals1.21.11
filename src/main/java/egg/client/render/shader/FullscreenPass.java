@@ -69,14 +69,18 @@ public final class FullscreenPass {
     }
 
     public static void compositeUnflipped(RenderPipeline renderPipeline, GpuTextureView gpuTextureView, GpuTextureView gpuTextureView2, GpuSampler gpuSampler, int i) {
-        compositeQuad(renderPipeline, gpuTextureView, gpuTextureView2, gpuSampler, i, 1.0F);
+        compositeQuad(renderPipeline, gpuTextureView, gpuTextureView2, gpuSampler, i, null, 1.0F);
     }
 
     public static void composite(RenderPipeline renderPipeline, GpuTextureView gpuTextureView, GpuTextureView gpuTextureView2, GpuSampler gpuSampler, int i) {
-        compositeQuad(renderPipeline, gpuTextureView, gpuTextureView2, gpuSampler, i, getTopV());
+        compositeQuad(renderPipeline, gpuTextureView, gpuTextureView2, gpuSampler, i, null, getTopV());
     }
 
-    private static void compositeQuad(RenderPipeline renderPipeline, GpuTextureView gpuTextureView, GpuTextureView gpuTextureView2, GpuSampler gpuSampler, int i, float f) {
+    public static void compositeWithFlame(RenderPipeline renderPipeline, GpuTextureView gpuTextureView, GpuTextureView gpuTextureView2, GpuSampler gpuSampler, int i, GpuBufferSlice flameUniforms) {
+        compositeQuad(renderPipeline, gpuTextureView, gpuTextureView2, gpuSampler, i, flameUniforms, getTopV());
+    }
+
+    private static void compositeQuad(RenderPipeline renderPipeline, GpuTextureView gpuTextureView, GpuTextureView gpuTextureView2, GpuSampler gpuSampler, int i, GpuBufferSlice flameUniforms, float f) {
         if (renderPipeline != null && gpuTextureView != null && gpuTextureView2 != null && gpuSampler != null) {
             try (BufferAllocator bufferAllocator = QUAD_ALLOCATOR) {
                 float f2 = 1.0F - f;
@@ -101,6 +105,9 @@ public final class FullscreenPass {
                     try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "egg composite", gpuTextureView, OptionalInt.empty())) {
                         renderPass.setPipeline(renderPipeline);
                         renderPass.bindTexture("Sampler0", gpuTextureView2, gpuSampler);
+                        if (flameUniforms != null) {
+                            renderPass.setUniform("EggFlame", flameUniforms);
+                        }
                         renderPass.setVertexBuffer(0, gpuBuffer);
                         renderPass.setIndexBuffer(gpuBuffer2, shapeIndexBuffer.getIndexType());
                         renderPass.drawIndexed(0, 0, builtBuffer.getDrawParameters().indexCount(), 1);

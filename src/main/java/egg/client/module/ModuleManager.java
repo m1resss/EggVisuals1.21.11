@@ -76,6 +76,7 @@ public class ModuleManager {
         register(new ViewModel());
         register(new SwingAnimation());
         register(new HMI());
+        register(new LeftHand());
 
         register(new AspectRatio());
 
@@ -115,7 +116,6 @@ public class ModuleManager {
 
         register(new ItemScroller());
         register(new ContainerSearch());
-        register(new VillagerRestock());
         register(new ImportantItems());
 
         register(new SoundReducer());
@@ -269,6 +269,11 @@ public class ModuleManager {
         } else if (action == 0) {
             for (Module m : modules) {
                 if (m.isBlocked() || !m.isEnabled()) continue;
+
+                if (m.getKey() != 0 && m.getKey() == key && m instanceof LeftHand lh && lh.isHoldMode()) {
+                    lh.setEnabled(false);
+                    continue;
+                }
 
                 for (egg.client.module.setting.Setting s : m.getSettings()) {
                     if (s instanceof egg.client.module.setting.BindSetting bs && bs.isVisible() && bs.getKey() != 0 && bs.getKey() == key) {
