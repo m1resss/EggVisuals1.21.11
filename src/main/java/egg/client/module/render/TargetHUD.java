@@ -13,11 +13,11 @@ import egg.client.render.hud.TargetPortrait;
 import egg.client.render.msdf.Draw2DProcessor;
 import egg.client.render.msdf.Fonts;
 import egg.client.render.msdf.pipeline.DrawBatcher;
+import egg.client.render.world.WorldTargetHudRenderer;
 import egg.client.ui.ClickGuiScreen;
 import egg.client.ui.theme.Theme;
 import egg.client.util.ColorUtil;
 import egg.client.util.EntityUtil;
-import egg.client.util.ProjectUtil;
 import egg.client.util.RollingNumber;
 import egg.client.util.animation.SpringAnimation;
 import net.minecraft.client.MinecraftClient;
@@ -25,6 +25,7 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.render.Camera;
 import net.minecraft.client.render.RenderTickCounter;
+import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EquipmentSlot;
@@ -34,7 +35,6 @@ import net.minecraft.util.Identifier;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
@@ -42,7 +42,6 @@ import net.minecraft.world.RaycastContext;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.consume.UseAction;
 import org.joml.Matrix3x2f;
-import org.joml.Vector2f;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -89,7 +88,7 @@ public class TargetHUD extends Module {
     private long lastFrameNanos = 0L;
     private final SpringAnimation popSpring = new SpringAnimation(0.0f, 240.0f, 18.0f);
 
-    private float sideAnim = -1.0f;
+    private final WorldTargetHudRenderer worldRenderer = new WorldTargetHudRenderer();
 
     private boolean dragging = false;
     private float dragOffsetX = 0.0f;
@@ -117,9 +116,6 @@ public class TargetHUD extends Module {
     private final RollingNumber hpRolling = new RollingNumber();
     private LivingEntity lastHpTarget = null;
     private final Matrix3x2f cardMat = new Matrix3x2f();
-    private final Vector2f scratchScreenCenter = new Vector2f();
-    private final Vector2f scratchScreenLeft = new Vector2f();
-    private final Vector2f scratchScreenRight = new Vector2f();
 
     private LivingEntity lastEatTarget = null;
     private float smoothEatProgress = 0.0f;
@@ -164,7 +160,7 @@ public class TargetHUD extends Module {
         this.smoothEatProgress = 0.0f;
         this.lastEatStack = ItemStack.EMPTY;
         this.eatTimerSeconds = 0.0f;
-        this.sideAnim = -1.0f;
+        this.worldRenderer.reset();
         this.presentedWorld = null;
         this.currentTarget = null;
         this.presentedTarget = null;
@@ -177,100 +173,22 @@ public class TargetHUD extends Module {
         if (!isEnabled()) return;
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.player == null || mc.world == null) return;
-
-        long now = System.nanoTime();
-        if (lastFrameNanos == 0L) lastFrameNanos = now;
-        float dt = (float) ((now - lastFrameNanos) * 1e-9);
-        lastFrameNanos = now;
-        if (dt <= 0.0f || dt > 0.1f) dt = 0.016f;
-
-        float tickDelta = tickCounter != null ? tickCounter.getTickProgress(true) : 0.0f;
-
-        if (presentedWorld != mc.world) {
-            currentTarget = null;
-            presentedTarget = null;
-            presentedPortrait = null;
-            targetTimer = 0.0f;
-            animAlpha = 0.0f;
-            popSpring.setValue(0.0f);
-            presentedWorld = mc.world;
-        }
-
-        updateTargetAcquisition(mc, dt);
         boolean inGui = mc.currentScreen instanceof ClickGuiScreen || mc.currentScreen instanceof ChatScreen;
-        LivingEntity candidate = currentTarget != null && currentTarget.isAlive() ? currentTarget : inGui ? mc.player : null;
-        boolean anchored = candidate != null && mode.is("В мире") && candidate != mc.player && !inGui;
-        boolean shown = candidate != null;
-        if (anchored) {
-            double x = MathHelper.lerp(tickDelta, candidate.lastRenderX, candidate.getX());
-            double y = MathHelper.lerp(tickDelta, candidate.lastRenderY, candidate.getY()) + candidate.getHeight() * 0.52;
-            double z = MathHelper.lerp(tickDelta, candidate.lastRenderZ, candidate.getZ());
-            shown = ProjectUtil.toScreen(x, y, z, tickDelta, scratchScreenCenter)
-                    && ProjectUtil.isOnScreen(scratchScreenCenter) && !isOccludedByWall(mc, candidate);
-        }
-
-        if (shown) {
-            animAlpha = Math.min(1.0f, animAlpha + dt * 7.0f);
-            popSpring.setTarget(1.0f);
-            if (presentedTarget != candidate || candidate instanceof PlayerEntity) {
-                presentedPortrait = TargetPortrait.of(candidate);
-            }
-            presentedTarget = candidate;
-        } else {
-            animAlpha = Math.max(0.0f, animAlpha - dt * 4.3f);
-            popSpring.setTarget(0.0f);
-        }
-
-        popSpring.update(dt);
-        float springProgress = popSpring.get();
-        if (animAlpha <= 0.01f || presentedTarget == null) {
-            if (!shown) {
-                presentedTarget = null;
-                presentedPortrait = null;
-            }
-            return;
-        }
-        LivingEntity renderTarget = presentedTarget;
-
-        float maxHealth = Math.max(1.0f, renderTarget.getMaxHealth());
-        float actualHealth = Math.clamp(renderTarget.getHealth(), 0.0f, maxHealth);
-        float actualAbsorption = Math.max(0.0f, renderTarget.getAbsorptionAmount());
-
-        if (lastHpTarget != renderTarget) {
-            lastHpTarget = renderTarget;
-            visualHp = actualHealth;
-            ghostHp = actualHealth;
-            ghostFreezeTimer = 0.0f;
-            hpRolling.reset((int) Math.ceil(actualHealth));
-            sideAnim = -1.0f;
-        } else {
-            if (actualHealth < visualHp - 0.05f) {
-                ghostFreezeTimer = 0.35f;
-            } else if (actualHealth > visualHp + 0.05f) {
-                ghostHp = actualHealth;
-                ghostFreezeTimer = 0.0f;
-            }
-
-            visualHp += (actualHealth - visualHp) * Math.min(1.0f, dt * 16.0f);
-
-            if (ghostFreezeTimer > 0.0f) {
-                ghostFreezeTimer -= dt;
-            } else {
-                ghostHp += (visualHp - ghostHp) * Math.min(1.0f, dt * 4.5f);
-            }
-            if (Math.abs(ghostHp - visualHp) < 0.05f) {
-                ghostHp = visualHp;
-            }
-        }
-        visualAbsorption += (actualAbsorption - visualAbsorption) * Math.min(1.0f, dt * 10.0f);
+        if (mode.is("В мире") && !inGui) return;
+        Display display = updateDisplay(mc, inGui, false);
+        if (display == null) return;
+        LivingEntity renderTarget = display.target;
+        boolean shown = display.shown;
+        float maxHealth = display.maxHealth;
+        float actualAbsorption = display.absorption;
+        float dt = display.dt;
 
         boolean splitStyle = style.is(STYLE_SPLIT);
         float cardW = splitStyle ? 153.0f : 134.0f;
         float cardH = splitStyle ? 34.0f : 44.0f;
         float cardRadius = splitStyle ? 7.5f : 12.0f;
         float baseScale = shown ? hudScale.getValueFloat() : presentedBaseScale;
-        float popAmount = splitStyle ? 0.17f : 0.10f;
-        float scale = baseScale * (1.0f - popAmount + popAmount * springProgress);
+        float scale = baseScale * popScale(splitStyle);
 
         float cardX;
         float cardY;
@@ -278,105 +196,6 @@ public class TargetHUD extends Module {
         if (!shown) {
             cardX = lastRenderX + (lastRenderW - cardW * scale) * 0.5f;
             cardY = lastRenderY + (lastRenderH - cardH * scale) * 0.5f;
-        } else if (anchored) {
-            double tx = MathHelper.lerp(tickDelta, renderTarget.lastRenderX, renderTarget.getX());
-            double ty = MathHelper.lerp(tickDelta, renderTarget.lastRenderY, renderTarget.getY());
-            double tz = MathHelper.lerp(tickDelta, renderTarget.lastRenderZ, renderTarget.getZ());
-            float halfWidth = renderTarget.getWidth() * 0.5f;
-            float entityHeight = renderTarget.getHeight();
-            double centerY = ty + entityHeight * 0.52;
-
-            Camera camera = mc.gameRenderer != null ? mc.gameRenderer.getCamera() : null;
-            Vec3d camPos = (camera != null) ? camera.getCameraPos() : mc.player.getEyePos();
-
-            double toX = tx - camPos.x;
-            double toY = centerY - camPos.y;
-            double toZ = tz - camPos.z;
-            double toLenSq = toX * toX + toY * toY + toZ * toZ;
-            double invLen = toLenSq > 1e-6 ? 1.0 / Math.sqrt(toLenSq) : 0.0;
-            double dirX = toX * invLen;
-            double dirZ = toZ * invLen;
-
-            double rx = -dirZ;
-            double rz = dirX;
-            double rLen = Math.sqrt(rx * rx + rz * rz);
-            if (rLen < 1e-5) {
-                rx = 1.0;
-                rz = 0.0;
-            } else {
-                rx /= rLen;
-                rz /= rLen;
-            }
-
-            double sideDist = halfWidth + 0.15;
-            double leftX = tx - rx * sideDist;
-            double leftZ = tz - rz * sideDist;
-            double rightX = tx + rx * sideDist;
-            double rightZ = tz + rz * sideDist;
-
-            ProjectUtil.toScreen(leftX, centerY, leftZ, tickDelta, scratchScreenLeft);
-            ProjectUtil.toScreen(rightX, centerY, rightZ, tickDelta, scratchScreenRight);
-
-            double dist = Math.sqrt(toLenSq);
-            float distScale = 1.0f;
-            if (dist > 4.0) {
-                distScale = (float) Math.clamp(Math.pow(4.0 / dist, 0.60), 0.38, 1.0);
-            }
-            scale *= distScale;
-            baseScale *= distScale;
-
-            float leftEdgeX = (scratchScreenLeft.x != Float.MAX_VALUE) ? scratchScreenLeft.x : (scratchScreenCenter.x - 25.0f);
-            float rightEdgeX = (scratchScreenRight.x != Float.MAX_VALUE) ? scratchScreenRight.x : (scratchScreenCenter.x + 25.0f);
-
-            float margin = Math.max(3.0f, 7.0f * distScale);
-            float targetLeftX = leftEdgeX - margin - (cardW * scale);
-            float targetRightX = rightEdgeX + margin;
-
-            double wallCheckDist = 0.90;
-            Vec3d leftCheckPos = new Vec3d(tx - rx * wallCheckDist, centerY, tz - rz * wallCheckDist);
-            Vec3d rightCheckPos = new Vec3d(tx + rx * wallCheckDist, centerY, tz + rz * wallCheckDist);
-            Vec3d targetCenter = new Vec3d(tx, centerY, tz);
-
-            BlockHitResult hitLeft = mc.world.raycast(new RaycastContext(
-                    targetCenter, leftCheckPos, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, renderTarget));
-            boolean leftWallHit = (hitLeft.getType() != HitResult.Type.MISS);
-            BlockPos bposLeft = BlockPos.ofFloored(leftCheckPos);
-            boolean leftSolid = !mc.world.getBlockState(bposLeft).getCollisionShape(mc.world, bposLeft).isEmpty();
-            BlockHitResult camToLeftHit = mc.world.raycast(new RaycastContext(
-                    camPos, leftCheckPos, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player));
-            boolean camLeftBlocked = (camToLeftHit.getType() != HitResult.Type.MISS);
-            boolean isLeftBlocked = leftWallHit || leftSolid || camLeftBlocked || (targetLeftX < 4.0f);
-
-            BlockHitResult hitRight = mc.world.raycast(new RaycastContext(
-                    targetCenter, rightCheckPos, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, renderTarget));
-            boolean rightWallHit = (hitRight.getType() != HitResult.Type.MISS);
-            BlockPos bposRight = BlockPos.ofFloored(rightCheckPos);
-            boolean rightSolid = !mc.world.getBlockState(bposRight).getCollisionShape(mc.world, bposRight).isEmpty();
-            BlockHitResult camToRightHit = mc.world.raycast(new RaycastContext(
-                    camPos, rightCheckPos, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, mc.player));
-            boolean camRightBlocked = (camToRightHit.getType() != HitResult.Type.MISS);
-            float screenW = mc.getWindow().getScaledWidth();
-            boolean isRightBlocked = rightWallHit || rightSolid || camRightBlocked || (targetRightX + cardW * scale > screenW - 4.0f);
-
-            float desiredSide = -1.0f;
-            if (isLeftBlocked && !isRightBlocked) {
-                desiredSide = 1.0f;
-            } else if (isLeftBlocked && isRightBlocked) {
-                desiredSide = (targetLeftX < 4.0f) ? 1.0f : -1.0f;
-            }
-
-            sideAnim = MathHelper.lerp(Math.min(1.0f, dt * 14.0f), sideAnim, desiredSide);
-            float t = Math.clamp((sideAnim + 1.0f) * 0.5f, 0.0f, 1.0f);
-
-            float rawTargetX = MathHelper.lerp(t, targetLeftX, targetRightX);
-            float rawTargetY = scratchScreenCenter.y - (cardH * scale) * 0.5f;
-
-            float screenH = mc.getWindow().getScaledHeight();
-            rawTargetX = Math.clamp(rawTargetX, 4.0f, screenW - cardW * scale - 4.0f);
-            rawTargetY = Math.clamp(rawTargetY, 4.0f, screenH - cardH * scale - 4.0f);
-
-            cardX = rawTargetX;
-            cardY = rawTargetY;
         } else {
 
             float screenW = mc.getWindow().getScaledWidth();
@@ -411,6 +230,111 @@ public class TargetHUD extends Module {
             renderCard(context, renderTarget, cardX, cardY, cardW, cardH, cardRadius, scale, animAlpha, maxHealth, actualAbsorption, dt);
         }
     }
+
+    public void renderWorld(Camera camera, float tickDelta, VertexConsumerProvider.Immediate consumers) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (!isEnabled() || !mode.is("В мире") || mc.player == null || mc.world == null
+                || mc.options.hudHidden || mc.currentScreen != null) return;
+        Display display = updateDisplay(mc, false, true);
+        if (display == null || display.target == mc.player) {
+            worldRenderer.reset();
+            return;
+        }
+        updateEatState(display.target, display.dt, mc);
+        boolean split = style.is(STYLE_SPLIT);
+        worldRenderer.render(camera, consumers, tickDelta, display.target, presentedPortrait,
+                new WorldTargetHudRenderer.Style(split, hudScale.getValueFloat() * popScale(split), animAlpha,
+                        opacity.getValueFloat() / 100f, hudThemeGradient.get() ? hudGradientStrength.getValueFloat() / 100f : 0f,
+                        showDurabilityPercent.get(), hitParticles.get()),
+                new WorldTargetHudRenderer.Health(visualHp, display.maxHealth,
+                        ghostBar.get() ? ghostHp : visualHp, visualAbsorption),
+                smoothEatProgress > 0.01f ? lastEatStack : ItemStack.EMPTY);
+    }
+
+    private float popScale(boolean split) {
+        float amount = split ? 0.17f : 0.10f;
+        return 1f - amount + amount * popSpring.get();
+    }
+
+    private Display updateDisplay(MinecraftClient mc, boolean inGui, boolean inWorld) {
+        long now = System.nanoTime();
+        if (lastFrameNanos == 0L) lastFrameNanos = now;
+        float dt = (float) ((now - lastFrameNanos) * 1e-9);
+        lastFrameNanos = now;
+        if (dt <= 0.0f || dt > 0.1f) dt = 0.016f;
+
+        if (presentedWorld != mc.world) {
+            currentTarget = null;
+            presentedTarget = null;
+            presentedPortrait = null;
+            targetTimer = 0.0f;
+            animAlpha = 0.0f;
+            popSpring.setValue(0.0f);
+            presentedWorld = mc.world;
+            worldRenderer.reset();
+        }
+
+        updateTargetAcquisition(mc, dt);
+        LivingEntity candidate = currentTarget != null && currentTarget.isAlive() ? currentTarget : inGui ? mc.player : null;
+        boolean shown = candidate != null && (!inWorld || !isOccludedByWall(mc, candidate));
+
+        if (shown) {
+            animAlpha = Math.min(1.0f, animAlpha + dt * 7.0f);
+            popSpring.setTarget(1.0f);
+            if (presentedTarget != candidate || candidate instanceof PlayerEntity) {
+                presentedPortrait = TargetPortrait.of(candidate);
+            }
+            presentedTarget = candidate;
+        } else {
+            animAlpha = Math.max(0.0f, animAlpha - dt * 4.3f);
+            popSpring.setTarget(0.0f);
+        }
+
+        popSpring.update(dt);
+        if (animAlpha <= 0.01f || presentedTarget == null) {
+            if (!shown) {
+                presentedTarget = null;
+                presentedPortrait = null;
+            }
+            return null;
+        }
+        LivingEntity renderTarget = presentedTarget;
+
+        float maxHealth = Math.max(1.0f, renderTarget.getMaxHealth());
+        float actualHealth = Math.clamp(renderTarget.getHealth(), 0.0f, maxHealth);
+        float actualAbsorption = Math.max(0.0f, renderTarget.getAbsorptionAmount());
+
+        if (lastHpTarget != renderTarget) {
+            lastHpTarget = renderTarget;
+            visualHp = actualHealth;
+            ghostHp = actualHealth;
+            ghostFreezeTimer = 0.0f;
+            hpRolling.reset((int) Math.ceil(actualHealth));
+        } else {
+            if (actualHealth < visualHp - 0.05f) {
+                ghostFreezeTimer = 0.35f;
+            } else if (actualHealth > visualHp + 0.05f) {
+                ghostHp = actualHealth;
+                ghostFreezeTimer = 0.0f;
+            }
+
+            visualHp += (actualHealth - visualHp) * Math.min(1.0f, dt * 16.0f);
+
+            if (ghostFreezeTimer > 0.0f) {
+                ghostFreezeTimer -= dt;
+            } else {
+                ghostHp += (visualHp - ghostHp) * Math.min(1.0f, dt * 4.5f);
+            }
+            if (Math.abs(ghostHp - visualHp) < 0.05f) {
+                ghostHp = visualHp;
+            }
+        }
+        visualAbsorption += (actualAbsorption - visualAbsorption) * Math.min(1.0f, dt * 10.0f);
+
+        return new Display(renderTarget, shown, maxHealth, actualAbsorption, dt);
+    }
+
+    private record Display(LivingEntity target, boolean shown, float maxHealth, float absorption, float dt) {}
 
     private void renderCard(DrawContext context, LivingEntity target, float x, float y, float w, float h,
                             float radius, float scale, float alpha, float maxHp, float absorption, float dt) {

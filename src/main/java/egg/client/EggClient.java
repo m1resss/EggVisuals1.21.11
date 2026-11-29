@@ -8,6 +8,7 @@ import egg.client.module.render.KillEffect;
 import egg.client.module.render.ItemRadius;
 import egg.client.module.render.LethalZone;
 import egg.client.module.render.TargetESP;
+import egg.client.module.render.TargetHUD;
 import egg.client.module.render.Trail;
 import egg.client.module.render.JumpCircles;
 import egg.client.module.render.Lyrics;
@@ -129,6 +130,9 @@ public class EggClient implements ClientModInitializer {
             if (targetESP != null && targetESP.isEnabled()) {
                 targetESP.renderWorld3D(matrices, camera, tickDelta, immediate, camPos);
             }
+
+            TargetHUD targetHUD = ModuleManager.getInstance().getModule(TargetHUD.class);
+            if (targetHUD != null) targetHUD.renderWorld(camera, tickDelta, immediate);
 
             Trail trail = ModuleManager.getInstance().getModule(Trail.class);
             if (trail != null && trail.isEnabled()) {

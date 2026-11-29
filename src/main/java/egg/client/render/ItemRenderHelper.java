@@ -4,7 +4,6 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.OutlineVertexConsumerProvider;
 import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.command.OrderedRenderCommandQueueImpl;
 import net.minecraft.client.render.command.RenderDispatcher;
 import net.minecraft.client.render.item.ItemRenderState;
@@ -13,6 +12,9 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemDisplayContext;
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
+
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 public final class ItemRenderHelper {
     private ItemRenderHelper() {}
@@ -26,15 +28,21 @@ public final class ItemRenderHelper {
             int light
     ) {
         if (stack == null || stack.isEmpty()) return;
+        renderItems(entity, displayContext, vertexConsumers, light, submit -> submit.accept(stack, matrices));
+    }
+
+    public static void renderItems(LivingEntity entity, ItemDisplayContext displayContext,
+                                   VertexConsumerProvider vertexConsumers, int light,
+                                   Consumer<BiConsumer<ItemStack, MatrixStack>> items) {
         MinecraftClient client = MinecraftClient.getInstance();
         World world = entity != null ? entity.getEntityWorld() : client.world;
 
-        ItemRenderState state = new ItemRenderState();
-        client.getItemModelManager().clearAndUpdate(
-                state, stack, displayContext, world, entity, 0
-        );
-
         OrderedRenderCommandQueueImpl queue = new OrderedRenderCommandQueueImpl();
+        items.accept((stack, matrices) -> {
+            ItemRenderState state = new ItemRenderState();
+            client.getItemModelManager().clearAndUpdate(state, stack, displayContext, world, entity, 0);
+            state.render(matrices, queue, light, OverlayTexture.DEFAULT_UV, 0);
+        });
         VertexConsumerProvider.Immediate immediate = vertexConsumers instanceof VertexConsumerProvider.Immediate imm
                 ? imm
                 : client.getBufferBuilders().getEntityVertexConsumers();
@@ -50,7 +58,6 @@ public final class ItemRenderHelper {
         );
 
         try {
-            state.render(matrices, queue, light, OverlayTexture.DEFAULT_UV, 0);
             dispatcher.render();
             dispatcher.endLayeredCustoms();
         } catch (Throwable ignored) {
