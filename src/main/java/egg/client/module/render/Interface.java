@@ -1077,9 +1077,19 @@ public class Interface extends Module {
                 currentMediaTitle = mt.getTrackTitle();
                 currentMediaArtist = mt.getTrackArtist();
                 isMediaPlaying = true;
+                currentDurationMs = Math.max(0L, mt.getTrackDurationSec() * 1000L);
+                if (!isSeeking) {
+                    currentPositionMs = Math.max(0L, mt.getTrackElapsedMs());
+                }
             } else {
                 hasActiveMedia = false;
                 isMediaPlaying = false;
+                currentMediaTitle = "";
+                currentMediaArtist = "";
+                currentDurationMs = 0L;
+                currentPositionMs = 0L;
+                hasCoverArt = false;
+                pendingCoverBytes = null;
             }
         });
     }

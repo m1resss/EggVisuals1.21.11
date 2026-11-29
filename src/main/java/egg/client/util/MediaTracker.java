@@ -1,6 +1,5 @@
 package egg.client.util;
 
-import com.sun.jna.platform.win32.User32;
 import dev.redstones.mediaplayerinfo.IMediaSession;
 import dev.redstones.mediaplayerinfo.MediaInfo;
 import dev.redstones.mediaplayerinfo.MediaPlayerInfo;
@@ -98,9 +97,6 @@ public final class MediaTracker {
     }
 
     private void pollLoop() {
-        char[] titleBuffer = new char[512];
-        char[] classBuffer = new char[128];
-
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 boolean foundMedia = false;
@@ -207,93 +203,13 @@ public final class MediaTracker {
                 } catch (Throwable ignored) {}
 
                 if (!foundMedia) {
-                    final boolean[] winFound = new boolean[]{false};
-                    final String[] foundTitle = new String[]{""};
-                    final String[] foundArtist = new String[]{""};
-
-                    try {
-                        User32.INSTANCE.EnumWindows((hwnd, data) -> {
-                            if (!User32.INSTANCE.IsWindowVisible(hwnd)) {
-                                return true;
-                            }
-
-                            int titleLen = User32.INSTANCE.GetWindowText(hwnd, titleBuffer, titleBuffer.length);
-                            if (titleLen <= 0) return true;
-
-                            String winTitle = new String(titleBuffer, 0, titleLen).trim();
-                            if (winTitle.isEmpty()) return true;
-
-                            int classLen = User32.INSTANCE.GetClassName(hwnd, classBuffer, classBuffer.length);
-                            String className = classLen > 0 ? new String(classBuffer, 0, classLen) : "";
-
-                            boolean isBrowserOrNonMedia = winTitle.endsWith(" - Google Chrome")
-                                    || winTitle.endsWith(" - Chromium")
-                                    || winTitle.endsWith(" - Brave")
-                                    || winTitle.endsWith(" - Microsoft​ Edge")
-                                    || winTitle.endsWith(" - Discord")
-                                    || winTitle.endsWith(" - Visual Studio Code")
-                                    || winTitle.contains("Visual Studio")
-                                    || winTitle.endsWith(" - Notepad");
-
-                            if (winTitle.contains(" - YouTube")) {
-                                String clean = winTitle.replaceAll("(?i)\\s*[-—–|]\\s*(?:Google Chrome|Chromium|Brave|Microsoft​ Edge).*$", "").trim();
-                                clean = clean.replaceAll("(?i)\\s*-\\s*YouTube(?:\\s+Music)?.*$", "").trim();
-                                String[] split = splitArtistAndTitle(clean);
-                                if (!split[1].isEmpty()) {
-                                    foundArtist[0] = split[0];
-                                    foundTitle[0] = split[1];
-                                    winFound[0] = true;
-                                    return false;
-                                }
-                            }
-
-                            if (winTitle.contains("Яндекс Музыка") || winTitle.contains("VK Музыка") || winTitle.contains("SoundCloud") || winTitle.contains("AIMP") || winTitle.contains("VLC")) {
-                                String clean = winTitle.replaceAll("(?i)\\s*[-—–|]\\s*(?:Яндекс Музыка|VK Музыка|SoundCloud|AIMP|VLC media player|Google Chrome|Brave|Edge).*$", "").trim();
-                                String[] split = splitArtistAndTitle(clean);
-                                if (!split[1].isEmpty()) {
-                                    foundArtist[0] = split[0];
-                                    foundTitle[0] = split[1];
-                                    winFound[0] = true;
-                                    return false;
-                                }
-                            }
-
-                            if (!isBrowserOrNonMedia && (className.contains("Spotify") || className.startsWith("Chrome_WidgetWin"))) {
-                                if (winTitle.equalsIgnoreCase("Spotify") || winTitle.equalsIgnoreCase("Spotify Free") || winTitle.equalsIgnoreCase("Spotify Premium")) {
-                                    return true;
-                                }
-                                if (winTitle.contains(" - ") || winTitle.contains(" — ")) {
-                                    String[] split = splitArtistAndTitle(winTitle);
-                                    if (!split[1].isEmpty()) {
-                                        foundArtist[0] = split[0];
-                                        foundTitle[0] = split[1];
-                                        winFound[0] = true;
-                                        return false;
-                                    }
-                                }
-                            }
-
-                            return true;
-                        }, null);
-                    } catch (Throwable ignored) {}
-
-                    if (winFound[0]) {
-                        if (!this.trackTitle.equals(foundTitle[0]) || !this.trackArtist.equals(foundArtist[0])) {
-                            this.trackTitle = foundTitle[0];
-                            this.trackArtist = foundArtist[0];
-                            this.trackPositionSec = 0L;
-                            this.lastPositionUpdate = System.currentTimeMillis();
-                            this.manualOffsetMs = 0L;
-                        }
-                        this.playing = true;
-                        foundMedia = true;
-                    }
-                }
-
-                if (!foundMedia) {
                     if (this.playing) {
                         this.playing = false;
                     }
+                    this.trackTitle = "";
+                    this.trackArtist = "";
+                    this.trackDurationSec = 0L;
+                    this.trackPositionSec = 0L;
                 }
 
                 Thread.sleep(foundMedia ? 250 : 800);
