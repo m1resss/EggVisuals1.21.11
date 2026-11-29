@@ -2668,9 +2668,17 @@ MODULE_KEYWORDS.put("CustomHitbox", new String[]{"хитбокс", "хитбок
         float renderPopY = dPopY + dropOffset;
         float listRightPad = scrollable ? 10.0f : 3.0f;
 
-        Render2D.drawShadow(context, dPopX, renderPopY, dPopW, dPopH, 6.0f, 12.0f, ColorUtil.rgba(0, 0, 0, (int) (180 * dAnim)));
-        Render2D.drawRoundedRect(context, dPopX, renderPopY, dPopW, dPopH, 6.0f, ColorUtil.rgba(18, 20, 26, (int) (255 * dAnim)));
-        Render2D.drawRoundedOutline(context, dPopX, renderPopY, dPopW, dPopH, 6.0f, 1.0f, ColorUtil.rgba(255, 255, 255, (int) (38 * dAnim)));
+        boolean blurActive = ClientSettings.isBlurEnabled() && !FpsBenchmark.overrideNoBlur;
+        if (blurActive) {
+            DrawBatcher.flushPending();
+            Draw2DProcessor.INSTANCE.getBlurPipeline().capture(Math.max(4.0f, 5.5f + ClientSettings.getBlurStrength() * 3.0f), 1);
+        }
+
+        Render2D.drawShadow(context, dPopX, renderPopY, dPopW, dPopH, 6.0f, 12.0f, ColorUtil.rgba(0, 0, 0, (int) (135 * dAnim)));
+        boolean hasBlur = blurActive && Draw2DProcessor.INSTANCE.drawRoundedBlur(Render2D.getMatrix(context), dPopX, renderPopY, dPopW, dPopH, 6.0f, dAnim);
+        int bgAlpha = hasBlur ? (int) (120 * dAnim) : (int) (215 * dAnim);
+        Render2D.drawRoundedRect(context, dPopX, renderPopY, dPopW, dPopH, 6.0f, ColorUtil.rgba(16, 18, 25, bgAlpha));
+        Render2D.drawRoundedOutline(context, dPopX, renderPopY, dPopW, dPopH, 6.0f, 1.0f, ColorUtil.rgba(255, 255, 255, (int) (42 * dAnim)));
 
         enableGuiScissor(context, dPopX + 1.0f, renderPopY + 3.0f, dPopX + dPopW - (scrollable ? 8.0f : 1.0f), renderPopY + 3.0f + dListH);
 
@@ -2704,16 +2712,17 @@ MODULE_KEYWORDS.put("CustomHitbox", new String[]{"хитбокс", "хитбок
         if (scrollable && this.openDropdownMaxScroll > 0.0f) {
             float fadeW = dPopW - 10.0f;
             float fadeH = 14.0f;
+            int fadeAlpha = hasBlur ? (int) (110 * dAnim) : (int) (210 * dAnim);
             if (this.openDropdownScrollY > 1.5f) {
                 Render2D.drawRoundedGradientRect(context, dPopX + 1.5f, renderPopY + 3.0f, fadeW, fadeH, 0.0f,
-                        ColorUtil.rgba(18, 20, 26, (int) (235 * dAnim)), ColorUtil.rgba(18, 20, 26, 0));
+                        ColorUtil.rgba(16, 18, 25, fadeAlpha), ColorUtil.rgba(16, 18, 25, 0));
                 IconRenderer.drawDropdownChevron(context, dPopX + fadeW * 0.5f, renderPopY + 7.5f, true,
                         ColorUtil.rgba(255, 255, 255, (int) (185 * dAnim)));
             }
             if (this.openDropdownScrollY < this.openDropdownMaxScroll - 1.5f) {
                 float botY = renderPopY + 3.0f + dListH - fadeH;
                 Render2D.drawRoundedGradientRect(context, dPopX + 1.5f, botY, fadeW, fadeH, 0.0f,
-                        ColorUtil.rgba(18, 20, 26, 0), ColorUtil.rgba(18, 20, 26, (int) (242 * dAnim)));
+                        ColorUtil.rgba(16, 18, 25, 0), ColorUtil.rgba(16, 18, 25, fadeAlpha));
                 IconRenderer.drawDropdownChevron(context, dPopX + fadeW * 0.5f, renderPopY + 3.0f + dListH - 4.5f, false,
                         ColorUtil.rgba(255, 255, 255, (int) (195 * dAnim)));
             }
