@@ -65,6 +65,7 @@ public class ModuleManager {
         register(new Crosshair());
 
         register(new HitReach());
+        register(new BeastHelper());
 
         register(new Hitmarker());
 

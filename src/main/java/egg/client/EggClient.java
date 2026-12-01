@@ -2,6 +2,7 @@ package egg.client;
 
 import egg.client.cosmetic.SnowLeopardCompanion;
 import egg.client.module.ModuleManager;
+import egg.client.module.render.BeastHelper;
 import egg.client.module.render.HitParticles;
 import egg.client.module.render.HitReach;
 import egg.client.module.render.KillEffect;
@@ -98,6 +99,11 @@ public class EggClient implements ClientModInitializer {
             HitReach hitReach = ModuleManager.getInstance().getModule(HitReach.class);
             if (hitReach != null && hitReach.isEnabled()) {
                 hitReach.renderWorld3D(matrices, camera, tickDelta, immediate, camPos);
+            }
+
+            BeastHelper beastHelper = ModuleManager.getInstance().getModule(BeastHelper.class);
+            if (beastHelper != null && beastHelper.isEnabled()) {
+                beastHelper.render(mc, camera, tickDelta, immediate, camPos);
             }
 
             LethalZone lethalZone = ModuleManager.getInstance().getModule(LethalZone.class);
