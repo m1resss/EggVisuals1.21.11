@@ -4,7 +4,9 @@ import egg.client.module.Category;
 import egg.client.module.Module;
 import egg.client.module.setting.BooleanSetting;
 import egg.client.module.setting.ColorSetting;
+import egg.client.module.setting.ModeSetting;
 import egg.client.module.setting.SliderSetting;
+import egg.client.render.world.FireflyHitParticles;
 import egg.client.ui.theme.Theme;
 import egg.client.util.EntityUtil;
 import net.minecraft.block.BlockState;
@@ -32,25 +34,39 @@ import java.util.Random;
 public class HitParticles extends Module {
 
     private static HitParticles instance;
+    private static final String GLASS = "Стекло";
+    private static final String FIREFLIES = "Светлячки";
+    private static final String DRIFT = "Парение";
+    private static final String BURST = "Разлёт";
+    private static final String FALL = "Падение";
 
-    private final BooleanSetting normalHits = new BooleanSetting("Обычные удары", true, "Создавать осколки не только при критах, но и при обычных ударах");
-    private final SliderSetting amount = new SliderSetting("Количество", 1.0, 0.2, 3.0, 0.1, "Множитель количества осколков");
-    private final SliderSetting size = new SliderSetting("Размер", 0.18, 0.05, 0.50, 0.01, "Размер 3D осколков");
-    private final SliderSetting speed = new SliderSetting("Скорость", 4.5, 1.0, 10.0, 0.1, "Скорость разлета осколков в стороны");
-    private final SliderSetting lifetime = new SliderSetting("Время жизни", 1.2, 0.3, 3.0, 0.1, "Время жизни осколков");
+    private final ModeSetting style = new ModeSetting("Стиль", GLASS, "Вид частиц при ударе", GLASS, FIREFLIES);
+    private final ModeSetting physics = new ModeSetting("Физика", DRIFT, "Движение светлячков", DRIFT, BURST, FALL);
+    private final BooleanSetting normalHits = new BooleanSetting("Обычные удары", true, "Создавать частицы и при обычных ударах");
+    private final SliderSetting amount = new SliderSetting("Количество", 1.0, 0.2, 3.0, 0.1, "Множитель количества частиц");
+    private final SliderSetting size = new SliderSetting("Размер", 0.18, 0.05, 0.50, 0.01, "Размер частиц");
+    private final SliderSetting speed = new SliderSetting("Скорость", 4.5, 1.0, 10.0, 0.1, "Скорость движения частиц");
+    private final SliderSetting lifetime = new SliderSetting("Время жизни", 1.2, 0.3, 3.0, 0.1, "Время жизни частиц");
     private final BooleanSetting bounce = new BooleanSetting("Отскок", true, "Отскок осколков стекла от блоков");
     private final BooleanSetting syncColor = new BooleanSetting("Синхр. цвета", true, "Использовать цвет темы клиента");
     private final ColorSetting color = new ColorSetting("Цвет стекла", 0xFF88DDFF, "Цвет осколков стекла");
+    private final ColorSetting fireflyColor = new ColorSetting("Цвет светлячков", 0xFFF4DC78, "Цвет свечения светлячков");
     private final BooleanSetting sparkle = new BooleanSetting("Блики", true, "Блики и отблески на гранях");
 
     private final List<GlassShard> particles = new ArrayList<>();
+    private final FireflyHitParticles fireflies = new FireflyHitParticles();
     private final Random random = new Random();
     private long lastFrameNanos = 0L;
 
     public HitParticles() {
-        super("HitParticles", "Создает осколки и искры при ударе по существу", Category.ESP);
+        super("HitParticles", "Создаёт частицы при ударе по существу", Category.ESP);
         instance = this;
-        addSettings(normalHits, amount, size, speed, lifetime, bounce, syncColor, color, sparkle);
+        physics.setVisible(() -> style.is(FIREFLIES));
+        bounce.setVisible(() -> style.is(GLASS));
+        sparkle.setVisible(() -> style.is(GLASS));
+        color.setVisible(() -> style.is(GLASS) && !syncColor.get());
+        fireflyColor.setVisible(() -> style.is(FIREFLIES) && !syncColor.get());
+        addSettings(style, physics, normalHits, amount, size, speed, lifetime, bounce, syncColor, color, fireflyColor, sparkle);
     }
 
     public static HitParticles getInstance() {
@@ -92,6 +108,19 @@ public class HitParticles extends Module {
     public void spawnBurst(PlayerEntity player, Entity target, boolean isCrit) {
         Vec3d origin = getHitPosition(player, target);
         Vec3d look = player.getRotationVec(1.0f).normalize();
+
+        if (style.is(FIREFLIES)) {
+            FireflyHitParticles.Motion motion = switch (physics.get()) {
+                case BURST -> FireflyHitParticles.Motion.BURST;
+                case FALL -> FireflyHitParticles.Motion.FALL;
+                default -> FireflyHitParticles.Motion.DRIFT;
+            };
+            int count = Math.clamp(Math.round((isCrit ? 21 : 13) * amount.getValueFloat()), 3, 72);
+            int tint = syncColor.get() ? Theme.getAccent() : fireflyColor.get();
+            fireflies.spawn(MinecraftClient.getInstance().world, origin.subtract(look.multiply(0.10)), motion, count,
+                    speed.getValueFloat(), size.getValueFloat(), lifetime.getValueFloat(), tint, random);
+            return;
+        }
 
         Vec3d knockbackDir = new Vec3d(target.getX() - player.getX(), 0.0, target.getZ() - player.getZ());
         Vec3d kbHoriz = new Vec3d(knockbackDir.x, 0.0, knockbackDir.z);
@@ -180,6 +209,7 @@ public class HitParticles extends Module {
         if (dt > 0.05f) dt = 0.05f;
 
         MinecraftClient mc = MinecraftClient.getInstance();
+        fireflies.render(mc.world, mc.gameRenderer.getCamera(), camPos, dt);
         boolean doBounce = bounce.isEnabled() && mc.world != null;
 
         Iterator<GlassShard> it = particles.iterator();
@@ -418,6 +448,8 @@ public class HitParticles extends Module {
     @Override
     public void onDisable() {
         particles.clear();
+        fireflies.close();
+        lastFrameNanos = 0L;
     }
 
     private static class GlassShard {
