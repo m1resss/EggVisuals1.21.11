@@ -5,6 +5,7 @@ import egg.client.module.Module;
 import egg.client.module.ModuleManager;
 import egg.client.module.combat.NoFriendDamage;
 import egg.client.module.setting.BooleanSetting;
+import egg.client.util.ColorUtil;
 import egg.client.util.EntityUtil;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.Camera;
@@ -20,9 +21,12 @@ import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
-import org.joml.Vector3f;
 
 public final class BeastHelper extends Module {
+    private static final double CUBE_YAW = Math.toRadians(25.0);
+    private static final Vec3d CUBE_RIGHT = new Vec3d(Math.cos(CUBE_YAW), 0, Math.sin(CUBE_YAW));
+    private static final Vec3d CUBE_FORWARD = new Vec3d(-Math.sin(CUBE_YAW), 0, Math.cos(CUBE_YAW));
+
     private final BooleanSetting onlyPlayers = new BooleanSetting("Только игроки", true, "Показывать метку только на игроках");
 
     public BeastHelper() {
@@ -31,7 +35,7 @@ public final class BeastHelper extends Module {
     }
 
     public void render(MinecraftClient client, Camera camera, float tickDelta, VertexConsumerProvider consumers, Vec3d camPos) {
-        if (client.options.hudHidden || client.currentScreen != null || client.player.isSpectator()) return;
+        if (!camera.isReady() || client.options.hudHidden || client.currentScreen != null || client.player.isSpectator()) return;
 
         var player = client.player;
         Vec3d eye = player.getLerpedPos(tickDelta).add(0, player.getEyeY() - player.getY(), 0);
@@ -43,14 +47,9 @@ public final class BeastHelper extends Module {
         double cameraDistance = towardCamera.length();
         if (cameraDistance < 0.1) return;
         Vec3d center = point.subtract(camPos).add(towardCamera.multiply(0.018 / cameraDistance));
-        float size = (float) Math.clamp(cameraDistance * 0.013, 0.027, 0.09);
-        var rotation = camera.getRotation();
-        var right = new Vector3f(1, 0, 0).rotate(rotation);
-        var up = new Vector3f(0, 1, 0).rotate(rotation);
-        int color = eye.squaredDistanceTo(point) <= reach * reach ? 0xFF9CF0AE : 0xFFFFCB83;
-        VertexConsumer vertices = consumers.getBuffer(RenderLayers.debugQuads());
-        diamond(vertices, center, right, up, size, 0xFF17191D);
-        diamond(vertices, center.add(towardCamera.multiply(0.002 / cameraDistance)), right, up, size * 0.65f, color);
+        double halfSize = Math.clamp(cameraDistance * 0.022, 0.04, 0.13);
+        int color = eye.squaredDistanceTo(point) <= reach * reach ? 0xFF77E79C : 0xFFFFBC61;
+        cube(consumers.getBuffer(RenderLayers.debugQuads()), center, halfSize, color);
     }
 
     private Vec3d findPoint(MinecraftClient client, Vec3d eye, Vec3d look, float tickDelta, double range) {
@@ -88,15 +87,33 @@ public final class BeastHelper extends Module {
                 Math.clamp(eye.z, box.minZ, box.maxZ));
     }
 
-    private static void diamond(VertexConsumer vertices, Vec3d center, Vector3f right, Vector3f up, float size, int color) {
-        vertex(vertices, center, up, size, color);
-        vertex(vertices, center, right, -size, color);
-        vertex(vertices, center, up, -size, color);
-        vertex(vertices, center, right, size, color);
+    private static void cube(VertexConsumer vertices, Vec3d center, double halfSize, int color) {
+        Vec3d right = CUBE_RIGHT.multiply(halfSize);
+        Vec3d forward = CUBE_FORWARD.multiply(halfSize);
+        Vec3d bottom = center.add(0, -halfSize, 0);
+        Vec3d a = bottom.subtract(right).subtract(forward);
+        Vec3d b = bottom.add(right).subtract(forward);
+        Vec3d c = bottom.add(right).add(forward);
+        Vec3d d = bottom.subtract(right).add(forward);
+        double height = halfSize * 2.0;
+        Vec3d topA = a.add(0, height, 0);
+        Vec3d topB = b.add(0, height, 0);
+        Vec3d topC = c.add(0, height, 0);
+        Vec3d topD = d.add(0, height, 0);
+        int side = ColorUtil.lerp(color, 0xFF11191B, 0.32f);
+
+        face(vertices, a, b, c, d, ColorUtil.lerp(color, 0xFF11191B, 0.46f));
+        face(vertices, topA, topD, topC, topB, ColorUtil.lerp(color, 0xFFFFFFFF, 0.28f));
+        face(vertices, a, topA, topB, b, color);
+        face(vertices, b, topB, topC, c, side);
+        face(vertices, c, topC, topD, d, color);
+        face(vertices, d, topD, topA, a, side);
     }
 
-    private static void vertex(VertexConsumer vertices, Vec3d center, Vector3f axis, float size, int color) {
-        vertices.vertex((float) center.x + axis.x * size, (float) center.y + axis.y * size,
-                (float) center.z + axis.z * size).color(color);
+    private static void face(VertexConsumer vertices, Vec3d a, Vec3d b, Vec3d c, Vec3d d, int color) {
+        vertices.vertex((float) a.x, (float) a.y, (float) a.z).color(color);
+        vertices.vertex((float) b.x, (float) b.y, (float) b.z).color(color);
+        vertices.vertex((float) c.x, (float) c.y, (float) c.z).color(color);
+        vertices.vertex((float) d.x, (float) d.y, (float) d.z).color(color);
     }
 }
