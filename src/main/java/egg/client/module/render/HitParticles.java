@@ -7,6 +7,7 @@ import egg.client.module.setting.ColorSetting;
 import egg.client.module.setting.ModeSetting;
 import egg.client.module.setting.SliderSetting;
 import egg.client.render.world.FireflyHitParticles;
+import egg.client.render.world.MetalShavingHitParticles;
 import egg.client.ui.theme.Theme;
 import egg.client.util.EntityUtil;
 import net.minecraft.block.BlockState;
@@ -36,11 +37,12 @@ public class HitParticles extends Module {
     private static HitParticles instance;
     private static final String GLASS = "Стекло";
     private static final String FIREFLIES = "Светлячки";
+    private static final String SHAVINGS = "Стружка";
     private static final String DRIFT = "Парение";
     private static final String BURST = "Разлёт";
     private static final String FALL = "Падение";
 
-    private final ModeSetting style = new ModeSetting("Стиль", GLASS, "Вид частиц при ударе", GLASS, FIREFLIES);
+    private final ModeSetting style = new ModeSetting("Стиль", GLASS, "Вид частиц при ударе", GLASS, FIREFLIES, SHAVINGS);
     private final ModeSetting physics = new ModeSetting("Физика", DRIFT, "Движение светлячков", DRIFT, BURST, FALL);
     private final BooleanSetting normalHits = new BooleanSetting("Обычные удары", true, "Создавать частицы и при обычных ударах");
     private final SliderSetting amount = new SliderSetting("Количество", 1.0, 0.2, 3.0, 0.1, "Множитель количества частиц");
@@ -55,6 +57,7 @@ public class HitParticles extends Module {
 
     private final List<GlassShard> particles = new ArrayList<>();
     private final FireflyHitParticles fireflies = new FireflyHitParticles();
+    private final MetalShavingHitParticles shavings = new MetalShavingHitParticles();
     private final Random random = new Random();
     private long lastFrameNanos = 0L;
 
@@ -108,6 +111,14 @@ public class HitParticles extends Module {
     public void spawnBurst(PlayerEntity player, Entity target, boolean isCrit) {
         Vec3d origin = getHitPosition(player, target);
         Vec3d look = player.getRotationVec(1.0f).normalize();
+
+        if (style.is(SHAVINGS)) {
+            int count = Math.clamp(Math.round((isCrit ? 9 : 6) * amount.getValueFloat()), 2, 27);
+            int tint = syncColor.get() ? Theme.getAccent() : 0xFFBBC4D0;
+            shavings.spawn(MinecraftClient.getInstance().world, origin, look, isCrit, count,
+                    speed.getValueFloat(), size.getValueFloat(), lifetime.getValueFloat(), tint, random);
+            return;
+        }
 
         if (style.is(FIREFLIES)) {
             FireflyHitParticles.Motion motion = switch (physics.get()) {
@@ -210,6 +221,7 @@ public class HitParticles extends Module {
 
         MinecraftClient mc = MinecraftClient.getInstance();
         fireflies.render(mc.world, mc.gameRenderer.getCamera(), camPos, dt);
+        shavings.render(mc.world, immediate, camPos, dt);
         boolean doBounce = bounce.isEnabled() && mc.world != null;
 
         Iterator<GlassShard> it = particles.iterator();
@@ -449,6 +461,7 @@ public class HitParticles extends Module {
     public void onDisable() {
         particles.clear();
         fireflies.close();
+        shavings.clear();
         lastFrameNanos = 0L;
     }
 
