@@ -1,8 +1,11 @@
 package egg.client.module.render;
 
+import egg.client.crosshair.CrosshairEditor;
+import egg.client.crosshair.CrosshairProfiles;
 import egg.client.module.Category;
 import egg.client.module.Module;
 import egg.client.module.setting.BooleanSetting;
+import egg.client.module.setting.ButtonSetting;
 import egg.client.module.setting.ColorSetting;
 import egg.client.module.setting.SliderSetting;
 import egg.client.util.ColorUtil;
@@ -24,6 +27,17 @@ public class Crosshair extends Module {
 
     public Crosshair() {
         super("Crosshair", "Отображает настраиваемый прицел вместо стандартного", Category.ESP);
+        addSettings(new ButtonSetting("Редактор прицела", "Рисование, шаблоны и профили прицелов", () -> {
+            MinecraftClient client = MinecraftClient.getInstance();
+            client.setScreen(new CrosshairEditor(client.currentScreen, () -> {
+                setEnabled(true);
+                egg.client.config.ConfigManager.save();
+            }));
+        }));
+        for (var setting : java.util.List.of(gap, length, thickness, adaptive, outline, dot, crosshairColor)) {
+            setting.setVisible(() -> CrosshairProfiles.get().activeProfile() == null);
+        }
+
         addSettings(gap, length, thickness, adaptive, outline, dot, crosshairColor);
     }
 
@@ -37,6 +51,12 @@ public class Crosshair extends Module {
 
         int cx = mc.getWindow().getScaledWidth() / 2;
         int cy = mc.getWindow().getScaledHeight() / 2;
+
+        var custom = CrosshairProfiles.get().activeProfile();
+        if (custom != null) {
+            CrosshairProfiles.draw(context, custom, cx, cy, 1);
+            return;
+        }
 
         int gapVal = Math.round((float) this.gap.get());
         int lenVal = Math.max(1, Math.round((float) this.length.get()));
