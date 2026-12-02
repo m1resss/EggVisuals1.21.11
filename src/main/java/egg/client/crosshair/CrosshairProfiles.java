@@ -134,15 +134,21 @@ public final class CrosshairProfiles {
     }
 
     public static void draw(DrawContext context, Profile profile, int centerX, int centerY, int pixelSize) {
+        draw(context, profile, centerX, centerY, pixelSize, SIZE);
+    }
+
+    public static void draw(DrawContext context, Profile profile, int centerX, int centerY, int pixelSize, int visibleSize) {
         int[] pixels = profile.pixels();
+        int startPixel = (SIZE - visibleSize) / 2;
+        int endPixel = startPixel + visibleSize;
         int left = centerX - (SIZE / 2) * pixelSize;
         int top = centerY - (SIZE / 2) * pixelSize;
-        for (int y = 0; y < SIZE; y++) {
-            int x = 0;
-            while (x < SIZE) {
+        for (int y = startPixel; y < endPixel; y++) {
+            int x = startPixel;
+            while (x < endPixel) {
                 int start = x;
                 int color = pixels[y * SIZE + x++];
-                while (x < SIZE && pixels[y * SIZE + x] == color) x++;
+                while (x < endPixel && pixels[y * SIZE + x] == color) x++;
                 if ((color >>> 24) != 0) {
                     int py = top + y * pixelSize;
                     context.fill(left + start * pixelSize, py, left + x * pixelSize, py + pixelSize, color);
